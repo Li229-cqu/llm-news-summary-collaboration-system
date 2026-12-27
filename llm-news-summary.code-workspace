@@ -1,0 +1,13 @@
+{
+  "folders": [
+    { "name": "backend", "path": "backend" },
+    { "name": "ai-service", "path": "ai-service" },
+    { "name": "frontend", "path": "frontend" },
+    { "name": "database", "path": "database" },
+    { "name": "docs", "path": "docs" }
+  ],
+  "settings": {
+    "python.terminal.activateEnvironment": true,
+    "python.languageServer": "Pylance"
+  }
+}

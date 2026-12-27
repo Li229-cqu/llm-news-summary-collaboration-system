@@ -61,11 +61,6 @@ app.add_middleware(
 
 register_exception_handlers(app)
 
-@app.options("/{full_path:path}")
-async def preflight_handler(full_path: str):
-    return success_response(message="OK")
-
-
 @app.on_event("startup")
 async def startup_check() -> None:
     global _db_connected
