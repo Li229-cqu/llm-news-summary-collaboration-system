@@ -1,24 +1,78 @@
 <template>
   <main class="home-page">
     <!-- ===== 学术论文：由左侧侧边栏入口切换进入 ===== -->
-    <section v-if="activeFeed === 'paper'" class="feed-panel">
-      <div class="section-header">
+    <section v-if="activeFeed === 'paper'" class="feed-panel paper-panel">
+      <div class="section-header paper-panel__header">
         <div>
           <h2 class="section-header__title">学术论文</h2>
-          <p class="section-header__desc">PDF 页图与摘要</p>
+          <p class="section-header__desc">中英文文献分开筛选，点击卡片查看原文</p>
         </div>
+        <el-radio-group v-model="paperLanguage" size="small">
+          <el-radio-button value="all">全部</el-radio-button>
+          <el-radio-button value="zh">中文论文</el-radio-button>
+          <el-radio-button value="en">英文论文</el-radio-button>
+        </el-radio-group>
       </div>
 
-      <!-- TODO 论文数据接入点：爬取入库后在此渲染列表
-           <article v-for="item in paperList" :key="item.id" class="feed-item" @click="goToNews(item.id)">
-             <img :src="item.cover_image" :alt="item.title" />
-             <h3>{{ item.title }}</h3>
-             <div class="feed-item__meta">{{ item.author }} · {{ item.publish_time }}</div>
-           </article> -->
-      <div class="column-placeholder">
-        <span class="column-placeholder__icon">📄</span>
-        <span>暂无论文数据</span>
-        <span class="column-placeholder__hint">数据入库后自动展示</span>
+      <div v-loading="loadingPapers" class="paper-panel__body">
+        <el-empty
+          v-if="!loadingPapers && !paperList.length"
+          :description="paperLanguage === 'all' ? '暂无论文数据' : `暂无${paperLanguage === 'zh' ? '中文' : '英文'}论文`"
+        />
+
+        <template v-else>
+          <article
+            v-for="paper in paperList"
+            :key="paper.id"
+            class="paper-card"
+            @click="openPaper(paper)"
+          >
+            <div class="paper-card__top">
+              <span class="paper-card__lang" :class="`is-${paper.language}`">
+                {{ paper.language === 'zh' ? '中文' : 'English' }}
+              </span>
+              <span v-if="paper.journal" class="paper-card__journal">{{ paper.journal }}</span>
+              <span v-if="paper.publish_year" class="paper-card__year">{{ paper.publish_year }}</span>
+            </div>
+
+            <h3 class="paper-card__title">{{ paper.title }}</h3>
+            <p class="paper-card__summary">{{ paper.summary || paper.abstract }}</p>
+
+            <div class="paper-card__meta">
+              <span>{{ paper.author || paper.source }}</span>
+              <span v-if="paper.publish_time">{{ paper.publish_time.slice(0, 10) }}</span>
+              <span v-if="paper.citation_count">被引 {{ paper.citation_count }}</span>
+            </div>
+
+            <div v-if="paper.tags.length" class="paper-card__tags">
+              <span v-for="tag in paper.tags.slice(0, 5)" :key="tag" class="paper-card__tag">{{ tag }}</span>
+            </div>
+
+            <div class="paper-card__footer">
+              <span class="paper-card__link">查看原文 ↗</span>
+              <a
+                v-if="paper.pdf_url"
+                :href="paper.pdf_url"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="paper-card__pdf"
+                @click.stop
+              >
+                PDF
+              </a>
+            </div>
+          </article>
+
+          <div class="load-more">
+            <button
+              class="load-more-btn"
+              :disabled="loadingPapers || !hasMorePapers"
+              @click="loadPapers(true)"
+            >
+              {{ loadingPapers ? '加载中...' : hasMorePapers ? '加载更多论文' : '没有更多了' }}
+            </button>
+          </div>
+        </template>
       </div>
     </section>
 
@@ -196,6 +250,7 @@ import {
   type NewsItem,
 } from '@/api/news'
 import { getRecommendations } from '@/api/profile'
+import { getPaperList, type PaperItem, type PaperLanguage } from '@/api/content'
 import { useUserStore } from '@/stores/user'
 import { useHomeFeedStore } from '@/stores/homeFeed'
 import NewsList from '@/components/news/NewsList.vue'
@@ -220,6 +275,15 @@ const total = ref(0)
 
 /** 分类列表缓存，用于热搜榜标题计算 */
 const categories = ref<NewsCategory[]>([])
+
+/** 学术论文列表与中英文筛选状态 */
+const paperList = ref<PaperItem[]>([])
+const paperLanguage = ref<PaperLanguage>('all')
+const loadingPapers = ref(false)
+const paperPage = ref(1)
+const paperTotal = ref(0)
+const paperPageSize = 12
+const hasMorePapers = computed(() => paperList.value.length < paperTotal.value)
 
 const activeCategoryId = computed(() => String(route.query.category_id ?? '').trim())
 /** 内容类型入口：空 = 新闻，'paper' = 学术论文，'other' = 长文章 */
@@ -646,6 +710,50 @@ async function handleLoadMore() {
   }
 }
 
+/** 加载学术论文；reset=true 时回到第一页并替换列表。 */
+async function loadPapers(reset = false): Promise<void> {
+  if (loadingPapers.value) return
+
+  if (reset) {
+    paperPage.value = 1
+  } else if (paperList.value.length > 0) {
+    paperPage.value += 1
+  }
+
+  const requestPage = paperPage.value
+  loadingPapers.value = true
+  try {
+    const data = await getPaperList({
+      language: paperLanguage.value,
+      page: requestPage,
+      page_size: paperPageSize,
+    })
+    paperList.value = reset || requestPage === 1
+      ? data.list
+      : [...paperList.value, ...data.list]
+    paperTotal.value = data.total
+  } catch (error) {
+    if (reset || requestPage === 1) {
+      paperList.value = []
+      paperTotal.value = 0
+    } else {
+      paperPage.value = requestPage - 1
+    }
+    ElMessage.error(error instanceof Error ? error.message : '获取论文列表失败')
+  } finally {
+    loadingPapers.value = false
+  }
+}
+
+/** 进入独立论文详情页，交互与新闻详情保持一致。 */
+function openPaper(paper: PaperItem): void {
+  router.push(`/papers/${paper.id}`)
+}
+
+function normalizePaperLanguage(value: unknown): PaperLanguage {
+  return value === 'zh' || value === 'en' ? value : 'all'
+}
+
 /** 跳转新闻详情 */
 function goToNews(id: number | string): void {
   router.push(`/news/${id}`)
@@ -666,7 +774,10 @@ onMounted(async () => {
   // 优先从 Pinia 缓存恢复新闻列表（从详情页返回首页时不重新请求）
   // 热榜和热点脉络每次都刷新（数据变化频繁，请求量小）
   // 论文 / 其他模式下不请求新闻数据，避免无用请求
-  if (!activeFeed.value) {
+  if (activeFeed.value === 'paper') {
+    paperLanguage.value = normalizePaperLanguage(route.query.paper_lang)
+    await loadPapers(true)
+  } else if (!activeFeed.value) {
     await loadNews()
     await loadHotNews(activeCategoryId.value || undefined)
   }
@@ -675,13 +786,47 @@ onMounted(async () => {
 // 论文 / 其他 与新闻列表互斥：切换入口时按需加载
 watch(
   () => route.query.feed,
-  async () => {
-    if (!activeFeed.value) {
+  async (feed) => {
+    if (feed === 'paper') {
+      paperLanguage.value = normalizePaperLanguage(route.query.paper_lang)
+      await loadPapers(true)
+      return
+    }
+    if (!feed) {
       await loadNews()
       await loadHotNews(activeCategoryId.value || undefined)
     }
   },
 )
+
+// 浏览器前进/后退导致语言参数变化时同步并重新加载
+watch(
+  () => route.query.paper_lang,
+  async (value) => {
+    const nextLanguage = normalizePaperLanguage(value)
+    if (paperLanguage.value !== nextLanguage) {
+      paperLanguage.value = nextLanguage
+    }
+    if (activeFeed.value === 'paper') {
+      await loadPapers(true)
+    }
+  },
+)
+
+// 点击中英文选项时同步到 URL，便于分享和浏览器后退
+watch(paperLanguage, async (language) => {
+  if (activeFeed.value !== 'paper') return
+  const expected = normalizePaperLanguage(route.query.paper_lang)
+  if (expected === language) return
+
+  const query = { ...route.query }
+  if (language === 'all') {
+    delete query.paper_lang
+  } else {
+    query.paper_lang = language
+  }
+  await router.replace({ query })
+})
 
 watch(
   () => route.query.category_id,
@@ -784,6 +929,232 @@ onBeforeUnmount(() => {
 .column-placeholder__hint {
   font-size: 12px;
   opacity: .75;
+}
+
+.paper-panel__header {
+  align-items: flex-start;
+}
+
+.paper-panel__body {
+  min-height: 320px;
+}
+
+.paper-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: var(--color-bg);
+  cursor: pointer;
+  transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease;
+}
+
+.paper-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--color-primary) 38%, var(--color-border));
+  box-shadow: 0 10px 28px rgb(15 23 42 / 8%);
+}
+
+.paper-card__top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.paper-card__lang {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.paper-card__lang.is-zh {
+  color: #b42318;
+  background: #fef3f2;
+}
+
+.paper-card__lang.is-en {
+  color: #175cd3;
+  background: #eff8ff;
+}
+
+.paper-card__journal,
+.paper-card__year {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paper-card__title {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.paper-card__summary {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.8;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+.paper-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.paper-card__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.paper-card__tag {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-primary) 8%, var(--color-bg-card));
+  color: var(--color-primary);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.paper-card__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border);
+  font-size: 12px;
+}
+
+.paper-card__link,
+.paper-card__pdf {
+  color: var(--color-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.paper-card__pdf {
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 30%, var(--color-border));
+  border-radius: 999px;
+}
+
+.paper-reader {
+  max-height: 78vh;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+
+.paper-reader__header {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.paper-reader__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 10px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.paper-reader__header h2 {
+  margin: 0 0 8px;
+  color: var(--color-text-primary);
+  font-size: 22px;
+  line-height: 1.45;
+}
+
+.paper-reader__authors {
+  margin: 0 0 14px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.paper-reader__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.paper-reader__status {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.paper-reader__status.is-pending {
+  color: #b54708;
+}
+
+.paper-reader__body {
+  padding-top: 18px;
+}
+
+.paper-reader__heading {
+  margin: 22px 0 10px;
+  color: var(--color-text-primary);
+  font-size: 17px;
+}
+
+.paper-reader__paragraph {
+  margin: 0 0 14px;
+  color: var(--color-text-primary);
+  font-size: 14px;
+  line-height: 1.9;
+  white-space: pre-wrap;
+}
+
+.paper-reader__figure {
+  margin: 18px 0;
+  text-align: center;
+}
+
+.paper-reader__figure img {
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.paper-reader__figure figcaption {
+  margin-top: 8px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.paper-reader__abstract h3 {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+
+.paper-reader__abstract p {
+  color: var(--color-text-secondary);
+  font-size: 14px;
+  line-height: 1.9;
+  white-space: pre-wrap;
 }
 
 .home-main {

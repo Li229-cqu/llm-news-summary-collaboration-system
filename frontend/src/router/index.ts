@@ -34,6 +34,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '新闻详情', requiresAuth: false },
       },
       {
+        path: 'papers/:id',
+        name: 'paper-detail',
+        component: () => import('@/views/paper-detail/PaperDetailView.vue'),
+        meta: { title: '论文详情', requiresAuth: false },
+      },
+      {
         path: 'ai/title-summary',
         redirect: '/ai-generate',
       },

@@ -15,3 +15,6 @@ PyPDF2
 eval_type_backport
 jieba
 scikit-learn
+PyMuPDF
+Pillow
+rapidocr-onnxruntime

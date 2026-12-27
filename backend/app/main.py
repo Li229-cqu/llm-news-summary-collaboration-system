@@ -24,6 +24,7 @@ from app.modules.admin.router import router as admin_router
 from app.modules.ai.router import router as ai_router
 from app.modules.auth.router import router as auth_router
 from app.modules.community.router import router as community_router
+from app.modules.content.router import router as content_router
 from app.modules.interaction.router import router as interaction_router
 from app.modules.news.router import router as news_router
 from app.modules.profile.router import router as profile_router
@@ -105,6 +106,7 @@ app.mount("/uploads", StaticFiles(directory=UPLOADS_DIR), name="uploads")
 app.include_router(auth_router)
 app.include_router(user_router)
 app.include_router(news_router)
+app.include_router(content_router)
 app.include_router(interaction_router)
 app.include_router(ai_router)
 app.include_router(timeline_router)
