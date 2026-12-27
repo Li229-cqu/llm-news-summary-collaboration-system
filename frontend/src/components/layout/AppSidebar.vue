@@ -33,6 +33,7 @@ const subscriptionCategories = ref<SubscriptionCategory[]>([])
 const selectedSubscriptionIds = ref<number[]>([])
 
 const activeCategory = computed(() => String(route.query.category_id ?? ''))
+const activeFeed = computed(() => String(route.query.feed ?? ''))
 const isSubscriptionActive = computed(() => route.query.tab === 'subscription')
 const isTimelineActive = computed(() => route.path.startsWith('/timeline'))
 function normalizeCategory(category: NewsCategory): SidebarCategory {
@@ -83,6 +84,7 @@ function selectCategory(categoryId: string) {
   const nextQuery = { ...route.query }
   delete nextQuery.keyword
   delete nextQuery.tab
+  delete nextQuery.feed
   delete nextQuery.subscription_updated
 
   if (categoryId) {
@@ -97,10 +99,19 @@ function selectCategory(categoryId: string) {
   })
 }
 
+/** 论文 / 其他：切换右侧主区域展示内容 */
+function selectFeed(feed: 'paper' | 'other') {
+  router.push({
+    path: '/home',
+    query: { feed },
+  })
+}
+
 function selectSubscriptionTab() {
   const nextQuery = { ...route.query }
   delete nextQuery.keyword
   delete nextQuery.category_id
+  delete nextQuery.feed
   delete nextQuery.subscription_updated
   nextQuery.tab = 'subscription'
 
@@ -195,6 +206,37 @@ onMounted(loadCategories)
         <span>{{ category.name }}</span>
       </el-menu-item>
     </el-menu>
+
+    <!-- 内容类型入口：论文 / 其他（点击后右侧主区域切换展示） -->
+    <div class="app-sidebar__timeline">
+      <button
+        class="app-sidebar__timeline-trigger"
+        :class="{ 'is-active': activeFeed === 'paper' }"
+        type="button"
+        @click="selectFeed('paper')"
+      >
+        <span class="app-sidebar__dot" aria-hidden="true"></span>
+        <div class="app-sidebar__timeline-text">
+          <span class="app-sidebar__timeline-name">学术论文</span>
+          <span class="app-sidebar__timeline-desc">PDF 页图与摘要</span>
+        </div>
+        <span class="app-sidebar__timeline-arrow">→</span>
+      </button>
+
+      <button
+        class="app-sidebar__timeline-trigger"
+        :class="{ 'is-active': activeFeed === 'other' }"
+        type="button"
+        @click="selectFeed('other')"
+      >
+        <span class="app-sidebar__dot" aria-hidden="true"></span>
+        <div class="app-sidebar__timeline-text">
+          <span class="app-sidebar__timeline-name">其他</span>
+          <span class="app-sidebar__timeline-desc">豆瓣、知乎长文章</span>
+        </div>
+        <span class="app-sidebar__timeline-arrow">→</span>
+      </button>
+    </div>
 
     <div class="app-sidebar__subscription">
       <button

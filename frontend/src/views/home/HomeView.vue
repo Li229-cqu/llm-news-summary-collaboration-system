@@ -1,6 +1,50 @@
 <template>
   <main class="home-page">
-    <div class="home-content-layout">
+    <!-- ===== 学术论文：由左侧侧边栏入口切换进入 ===== -->
+    <section v-if="activeFeed === 'paper'" class="feed-panel">
+      <div class="section-header">
+        <div>
+          <h2 class="section-header__title">学术论文</h2>
+          <p class="section-header__desc">PDF 页图与摘要</p>
+        </div>
+      </div>
+
+      <!-- TODO 论文数据接入点：爬取入库后在此渲染列表
+           <article v-for="item in paperList" :key="item.id" class="feed-item" @click="goToNews(item.id)">
+             <img :src="item.cover_image" :alt="item.title" />
+             <h3>{{ item.title }}</h3>
+             <div class="feed-item__meta">{{ item.author }} · {{ item.publish_time }}</div>
+           </article> -->
+      <div class="column-placeholder">
+        <span class="column-placeholder__icon">📄</span>
+        <span>暂无论文数据</span>
+        <span class="column-placeholder__hint">数据入库后自动展示</span>
+      </div>
+    </section>
+
+    <!-- ===== 其他（豆瓣 / 知乎长文章）：由左侧侧边栏入口切换进入 ===== -->
+    <section v-else-if="activeFeed === 'other'" class="feed-panel">
+      <div class="section-header">
+        <div>
+          <h2 class="section-header__title">其他</h2>
+          <p class="section-header__desc">豆瓣、知乎长文章</p>
+        </div>
+      </div>
+
+      <!-- TODO 长文章数据接入点：爬取入库后在此渲染列表
+           <article v-for="item in articleList" :key="item.id" class="feed-item" @click="goToNews(item.id)">
+             <h3>{{ item.title }}</h3>
+             <p>{{ item.summary }}</p>
+             <div class="feed-item__meta">{{ item.source }} · {{ item.publish_time }}</div>
+           </article> -->
+      <div class="column-placeholder">
+        <span class="column-placeholder__icon">📚</span>
+        <span>暂无长文章数据</span>
+        <span class="column-placeholder__hint">数据入库后自动展示</span>
+      </div>
+    </section>
+
+    <div v-else class="home-content-layout">
       <section class="home-main">
         <!-- 顶部热搜榜 -->
         <section class="home-hot-section">
@@ -133,50 +177,6 @@
         </section>
       </section>
 
-      <!-- ===== 第二栏：学术论文（占位，等爬取的 PDF 页图数据接入） ===== -->
-      <section class="home-side-column">
-        <div class="section-header">
-          <div>
-            <h2 class="section-header__title">学术论文</h2>
-            <p class="section-header__desc">论文页图与摘要</p>
-          </div>
-        </div>
-
-        <!-- TODO 论文数据接入点：爬取入库后在此渲染列表
-             <article v-for="item in paperList" :key="item.id" class="side-item" @click="goToContent(item.id)">
-               <img :src="item.cover_image" :alt="item.title" />
-               <h3 class="side-item__title">{{ item.title }}</h3>
-               <div class="side-item__meta">{{ item.author }} · {{ item.publish_time }}</div>
-             </article> -->
-        <div class="column-placeholder">
-          <span class="column-placeholder__icon">📄</span>
-          <span>暂无论文数据</span>
-          <span class="column-placeholder__hint">数据入库后自动展示</span>
-        </div>
-      </section>
-
-      <!-- ===== 第三栏：其他（豆瓣 / 知乎长文，占位） ===== -->
-      <section class="home-side-column">
-        <div class="section-header">
-          <div>
-            <h2 class="section-header__title">其他</h2>
-            <p class="section-header__desc">豆瓣、知乎长文章</p>
-          </div>
-        </div>
-
-        <!-- TODO 长文章数据接入点：爬取入库后在此渲染列表
-             <article v-for="item in articleList" :key="item.id" class="side-item" @click="goToContent(item.id)">
-               <h3 class="side-item__title">{{ item.title }}</h3>
-               <p class="side-item__summary">{{ item.summary }}</p>
-               <div class="side-item__meta">{{ item.source }} · {{ item.publish_time }}</div>
-             </article> -->
-        <div class="column-placeholder">
-          <span class="column-placeholder__icon">📚</span>
-          <span>暂无长文章数据</span>
-          <span class="column-placeholder__hint">数据入库后自动展示</span>
-        </div>
-      </section>
-
     </div>
   </main>
 </template>
@@ -222,6 +222,8 @@ const total = ref(0)
 const categories = ref<NewsCategory[]>([])
 
 const activeCategoryId = computed(() => String(route.query.category_id ?? '').trim())
+/** 内容类型入口：空 = 新闻，'paper' = 学术论文，'other' = 长文章 */
+const activeFeed = computed(() => String(route.query.feed ?? '').trim())
 const activeTab = computed(() => String(route.query.tab ?? '').trim())
 const isSubscriptionTab = computed(() => activeTab.value === 'subscription')
 const searchKeyword = computed(() => String(route.query.keyword ?? '').trim())
@@ -663,9 +665,23 @@ onMounted(async () => {
 
   // 优先从 Pinia 缓存恢复新闻列表（从详情页返回首页时不重新请求）
   // 热榜和热点脉络每次都刷新（数据变化频繁，请求量小）
-  await loadNews()
-  await loadHotNews(activeCategoryId.value || undefined)
+  // 论文 / 其他模式下不请求新闻数据，避免无用请求
+  if (!activeFeed.value) {
+    await loadNews()
+    await loadHotNews(activeCategoryId.value || undefined)
+  }
 })
+
+// 论文 / 其他 与新闻列表互斥：切换入口时按需加载
+watch(
+  () => route.query.feed,
+  async () => {
+    if (!activeFeed.value) {
+      await loadNews()
+      await loadHotNews(activeCategoryId.value || undefined)
+    }
+  },
+)
 
 watch(
   () => route.query.category_id,
@@ -728,27 +744,18 @@ onBeforeUnmount(() => {
 
 .home-content-layout {
   width: 100%;
-  display: grid;
-  /* 三栏并列：新闻（主）/ 论文 / 其他 */
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
 }
 
-/* 右侧两栏（论文 / 其他）卡片外壳 */
-.home-side-column {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
+/* ========================================
+   论文 / 其他 展示面板（侧边栏入口切换）
+   ======================================== */
+.feed-panel {
+  width: 100%;
+  box-sizing: border-box;
   padding: 20px;
   border: 1px solid var(--color-border);
   border-radius: var(--border-radius-card);
   background: var(--color-bg-card);
-}
-
-.home-side-column .section-header {
-  margin-bottom: 0;
 }
 
 /* 空占位区：等数据接入 */
@@ -758,7 +765,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 380px;
+  min-height: 420px;
   padding: 24px 16px;
   border: 1px dashed var(--color-border);
   border-radius: 14px;
@@ -1258,15 +1265,6 @@ onBeforeUnmount(() => {
    响应式
    ======================================== */
 @media (max-width: 1200px) {
-  .home-content-layout {
-    /* 窄屏不再三栏并列，改为上下堆叠，避免挤压 */
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .column-placeholder {
-    min-height: 200px;
-  }
-
   .featured-news {
     grid-template-columns: 1fr;
   }
