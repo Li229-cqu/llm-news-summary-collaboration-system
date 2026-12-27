@@ -175,7 +175,7 @@ def fetch_feed(url: str) -> feedparser.FeedParserDict:
 
 def get_category_map(conn: pymysql.connections.Connection) -> dict[str, int]:
     with conn.cursor() as cur:
-        cur.execute("SELECT id, code FROM news_category WHERE status=1")
+        cur.execute("SELECT id, code FROM content_category WHERE status=1")
         return {row["code"]: int(row["id"]) for row in cur.fetchall()}
 
 
@@ -190,7 +190,7 @@ def is_image_used_by_other(conn: pymysql.connections.Connection, img_url: str, s
     where = ["cover_image = %s"]; params = [img_url]
     if exclude_id: where.append("id <> %s"); params.append(exclude_id)
     with conn.cursor() as cur:
-        cur.execute(f"SELECT id, title, source_url FROM news WHERE {' AND '.join(where)} LIMIT 5", params)
+        cur.execute(f"SELECT id, title, source_url FROM content WHERE {' AND '.join(where)} LIMIT 5", params)
         for row in cur.fetchall():
             if source_url and normalize_url(row.get("source_url") or "") == normalize_url(source_url): continue
             if title and normalize_whitespace(str(row.get("title") or "")) == normalize_whitespace(title): continue
@@ -205,7 +205,7 @@ def crawl_source(conn, source, max_items, dry_run, fetch_content, update_existin
     try:
         feed = fetch_feed(source["url"])
         cat_map = get_category_map(conn)
-        has_src_url = has_column(conn, "news", "source_url")
+        has_src_url = has_column(conn, "content", "source_url")
         for entry in list(feed.entries[:max_items]):
             stats["parsed"] += 1
             try:
@@ -230,7 +230,7 @@ def crawl_source(conn, source, max_items, dry_run, fetch_content, update_existin
                 existing = None
                 if link and has_src_url:
                     with conn.cursor() as cur:
-                        cur.execute("SELECT id, source_url, title, content, cover_image FROM news WHERE source_url=%s LIMIT 1", [link])
+                        cur.execute("SELECT id, source_url, title, content, cover_image FROM content WHERE source_url=%s LIMIT 1", [link])
                         existing = cur.fetchone()
                 if existing:
                     if is_image_used_by_other(conn, cover, source_url=link, title=title, exclude_id=int(existing["id"])):
@@ -242,7 +242,7 @@ def crawl_source(conn, source, max_items, dry_run, fetch_content, update_existin
                                 sets = ["content=%s", "summary=%s", "updated_at=NOW()"]; vals = [content, summary]
                                 if cover: sets.append("cover_image=%s"); vals.append(cover)
                                 vals.append(int(existing["id"]))
-                                cur.execute(f"UPDATE news SET {', '.join(sets)} WHERE id=%s", vals)
+                                cur.execute(f"UPDATE content SET {', '.join(sets)} WHERE id=%s", vals)
                                 stats["updated"] += 1
                     else: stats["skipped"] += 1
                     continue
@@ -256,7 +256,7 @@ def crawl_source(conn, source, max_items, dry_run, fetch_content, update_existin
                     vals = [title, summary, content, cover, cat_id, source["source_name"], page_source or "", pub_time, 0, 0, 0, 0, 1, json.dumps([], ensure_ascii=False), pub_time, pub_time]
                     if has_src_url: cols.insert(4, "source_url"); vals.insert(4, link)
                     with conn.cursor() as cur:
-                        cur.execute(f"INSERT INTO news ({', '.join(cols)}) VALUES ({', '.join(['%s']*len(vals))})", vals)
+                        cur.execute(f"INSERT INTO content ({', '.join(cols)}) VALUES ({', '.join(['%s']*len(vals))})", vals)
                     stats["inserted"] += 1
                     logger.info("入库: %s", title[:50])
             except Exception as e:
@@ -271,19 +271,19 @@ def crawl_source(conn, source, max_items, dry_run, fetch_content, update_existin
 
 def filter_duplicate_images(conn):
     with conn.cursor() as cur:
-        cur.execute("SELECT cover_image, COUNT(*) as c FROM news WHERE cover_image!='' AND cover_image IS NOT NULL GROUP BY cover_image HAVING c>=%s ORDER BY c DESC", [DUPLICATE_IMAGE_MIN_COUNT])
+        cur.execute("SELECT cover_image, COUNT(*) as c FROM content WHERE cover_image!='' AND cover_image IS NOT NULL GROUP BY cover_image HAVING c>=%s ORDER BY c DESC", [DUPLICATE_IMAGE_MIN_COUNT])
         dupes = [(r["cover_image"], r["c"]) for r in cur.fetchall()]
         for img, cnt in dupes:
-            cur.execute("UPDATE news SET cover_image='' WHERE cover_image=%s", [img])
+            cur.execute("UPDATE content SET cover_image='' WHERE cover_image=%s", [img])
             logger.info("过滤%d条重复图: %s", cur.rowcount, img[:60])
     return len(dupes)
 
 
 def print_stats(conn):
     with conn.cursor() as cur:
-        cur.execute("SELECT COUNT(*) as c FROM news WHERE status=1"); total = cur.fetchone()["c"]
-        cur.execute("SELECT COUNT(*) as c FROM news WHERE status=1 AND cover_image!='' AND cover_image IS NOT NULL"); imgs = cur.fetchone()["c"]
-        cur.execute("SELECT COUNT(DISTINCT cover_image) as c FROM news WHERE cover_image!='' AND cover_image IS NOT NULL"); uniq = cur.fetchone()["c"]
+        cur.execute("SELECT COUNT(*) as c FROM content WHERE status=1"); total = cur.fetchone()["c"]
+        cur.execute("SELECT COUNT(*) as c FROM content WHERE status=1 AND cover_image!='' AND cover_image IS NOT NULL"); imgs = cur.fetchone()["c"]
+        cur.execute("SELECT COUNT(DISTINCT cover_image) as c FROM content WHERE cover_image!='' AND cover_image IS NOT NULL"); uniq = cur.fetchone()["c"]
         logger.info("统计: 总%d 有图%d 唯一图%d 多样性%.1f%%", total, imgs, uniq, (uniq/imgs*100) if imgs else 0)
 
 
