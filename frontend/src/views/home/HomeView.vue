@@ -133,6 +133,50 @@
         </section>
       </section>
 
+      <!-- ===== 第二栏：学术论文（占位，等爬取的 PDF 页图数据接入） ===== -->
+      <section class="home-side-column">
+        <div class="section-header">
+          <div>
+            <h2 class="section-header__title">学术论文</h2>
+            <p class="section-header__desc">论文页图与摘要</p>
+          </div>
+        </div>
+
+        <!-- TODO 论文数据接入点：爬取入库后在此渲染列表
+             <article v-for="item in paperList" :key="item.id" class="side-item" @click="goToContent(item.id)">
+               <img :src="item.cover_image" :alt="item.title" />
+               <h3 class="side-item__title">{{ item.title }}</h3>
+               <div class="side-item__meta">{{ item.author }} · {{ item.publish_time }}</div>
+             </article> -->
+        <div class="column-placeholder">
+          <span class="column-placeholder__icon">📄</span>
+          <span>暂无论文数据</span>
+          <span class="column-placeholder__hint">数据入库后自动展示</span>
+        </div>
+      </section>
+
+      <!-- ===== 第三栏：其他（豆瓣 / 知乎长文，占位） ===== -->
+      <section class="home-side-column">
+        <div class="section-header">
+          <div>
+            <h2 class="section-header__title">其他</h2>
+            <p class="section-header__desc">豆瓣、知乎长文章</p>
+          </div>
+        </div>
+
+        <!-- TODO 长文章数据接入点：爬取入库后在此渲染列表
+             <article v-for="item in articleList" :key="item.id" class="side-item" @click="goToContent(item.id)">
+               <h3 class="side-item__title">{{ item.title }}</h3>
+               <p class="side-item__summary">{{ item.summary }}</p>
+               <div class="side-item__meta">{{ item.source }} · {{ item.publish_time }}</div>
+             </article> -->
+        <div class="column-placeholder">
+          <span class="column-placeholder__icon">📚</span>
+          <span>暂无长文章数据</span>
+          <span class="column-placeholder__hint">数据入库后自动展示</span>
+        </div>
+      </section>
+
     </div>
   </main>
 </template>
@@ -684,6 +728,55 @@ onBeforeUnmount(() => {
 
 .home-content-layout {
   width: 100%;
+  display: grid;
+  /* 三栏并列：新闻（主）/ 论文 / 其他 */
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+/* 右侧两栏（论文 / 其他）卡片外壳 */
+.home-side-column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-card);
+  background: var(--color-bg-card);
+}
+
+.home-side-column .section-header {
+  margin-bottom: 0;
+}
+
+/* 空占位区：等数据接入 */
+.column-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 380px;
+  padding: 24px 16px;
+  border: 1px dashed var(--color-border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--color-primary) 2%, var(--color-bg));
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  text-align: center;
+}
+
+.column-placeholder__icon {
+  font-size: 26px;
+  line-height: 1;
+  opacity: .8;
+}
+
+.column-placeholder__hint {
+  font-size: 12px;
+  opacity: .75;
 }
 
 .home-main {
@@ -1165,6 +1258,15 @@ onBeforeUnmount(() => {
    响应式
    ======================================== */
 @media (max-width: 1200px) {
+  .home-content-layout {
+    /* 窄屏不再三栏并列，改为上下堆叠，避免挤压 */
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .column-placeholder {
+    min-height: 200px;
+  }
+
   .featured-news {
     grid-template-columns: 1fr;
   }
