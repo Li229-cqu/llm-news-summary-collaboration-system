@@ -321,9 +321,9 @@ def _query_news_items(status: Optional[int] = None) -> List[Dict[str, Any]]:
             n.created_at,
             n.updated_at,
             COALESCE(n.source, '') AS submitter
-        FROM news n
-        LEFT JOIN news_category c ON c.id = n.category_id
-        LEFT JOIN news_topic t ON t.id = n.topic_id
+        FROM `content` n
+        LEFT JOIN content_category c ON c.id = n.category_id
+        LEFT JOIN content_topic t ON t.id = n.topic_id
         {where_clause}
         ORDER BY n.updated_at DESC, n.id DESC
     '''
@@ -340,7 +340,7 @@ def _query_post_items(status: Optional[int] = None) -> List[Dict[str, Any]]:
             p.id,
             p.title,
             COALESCE(p.content, '') AS content,
-            p.related_news_id,
+            p.content_id,
             p.topic_id,
             COALESCE(n.title, '') AS related_news_title,
             COALESCE(t.topic_name, '') AS topic_name,
@@ -356,8 +356,8 @@ def _query_post_items(status: Optional[int] = None) -> List[Dict[str, Any]]:
             p.updated_at,
             COALESCE(u.nickname, u.username, '') AS submitter
         FROM community_post p
-        LEFT JOIN news n ON n.id = p.related_news_id
-        LEFT JOIN news_topic t ON t.id = p.topic_id
+        LEFT JOIN `content` n ON n.id = p.content_id
+        LEFT JOIN content_topic t ON t.id = p.topic_id
         LEFT JOIN user u ON u.id = p.user_id
         {where_clause}
         ORDER BY p.updated_at DESC, p.id DESC
@@ -373,7 +373,7 @@ def _query_news_comment_items(status: Optional[int] = None) -> List[Dict[str, An
     sql = f'''
         SELECT
             c.id,
-            c.news_id,
+            c.content_id,
             c.user_id,
             c.parent_id,
             c.content,
@@ -390,12 +390,12 @@ def _query_news_comment_items(status: Optional[int] = None) -> List[Dict[str, An
             COALESCE(u.nickname, '') AS nickname,
             COALESCE(parent.content, '') AS parent_content,
             COALESCE(n.source, '') AS author
-        FROM news_comment c
-        LEFT JOIN news n ON n.id = c.news_id
-        LEFT JOIN news_category cg ON cg.id = n.category_id
-        LEFT JOIN news_topic t ON t.id = n.topic_id
+        FROM content_comment c
+        LEFT JOIN `content` n ON n.id = c.content_id
+        LEFT JOIN content_category cg ON cg.id = n.category_id
+        LEFT JOIN content_topic t ON t.id = n.topic_id
         LEFT JOIN user u ON u.id = c.user_id
-        LEFT JOIN news_comment parent ON parent.id = c.parent_id
+        LEFT JOIN content_comment parent ON parent.id = c.parent_id
         {where_clause}
         ORDER BY c.updated_at DESC, c.id DESC
     '''
@@ -428,8 +428,8 @@ def _query_post_comment_items(status: Optional[int] = None) -> List[Dict[str, An
             COALESCE(u.nickname, u.username, '') AS submitter
         FROM post_comment c
         LEFT JOIN community_post p ON p.id = c.post_id
-        LEFT JOIN news n ON n.id = p.related_news_id
-        LEFT JOIN news_topic t ON t.id = p.topic_id
+        LEFT JOIN `content` n ON n.id = p.content_id
+        LEFT JOIN content_topic t ON t.id = p.topic_id
         LEFT JOIN user u ON u.id = c.user_id
         LEFT JOIN post_comment parent ON parent.id = c.parent_id
         {where_clause}
@@ -484,9 +484,9 @@ def _filter_pending_items(
 
 
 def _build_pending_summary() -> PendingSummary:
-    pending_news_count = _safe_count('SELECT COUNT(*) AS total FROM news WHERE status = 3')
+    pending_news_count = _safe_count('SELECT COUNT(*) AS total FROM `content` WHERE status = 3')
     pending_post_count = _safe_count('SELECT COUNT(*) AS total FROM community_post WHERE status = 3')
-    pending_comment_count = _safe_count('SELECT COUNT(*) AS total FROM news_comment WHERE status = 3') + _safe_count(
+    pending_comment_count = _safe_count('SELECT COUNT(*) AS total FROM content_comment WHERE status = 3') + _safe_count(
         'SELECT COUNT(*) AS total FROM post_comment WHERE status = 3'
     )
     today_processed_count = 0
@@ -521,7 +521,7 @@ def _build_pending_item_detail(row: Dict[str, Any], item_type: str, target_type:
         heat_score=int(row.get('heat_score') or 0),
         related_news_id=row.get('related_news_id'),
         related_news_title=str(row.get('related_news_title') or ''),
-        news_id=row.get('news_id'),
+        news_id=row.get('content_id'),
         post_id=row.get('post_id'),
         parent_id=row.get('parent_id'),
         parent_content=str(row.get('parent_content') or ''),
@@ -559,9 +559,9 @@ def _query_pending_item_detail(item_type: str, item_id: int) -> Dict[str, Any]:
                 n.updated_at,
                 COALESCE(n.source, '') AS submitter,
                 '' AS reason
-            FROM news n
-            LEFT JOIN news_category c ON c.id = n.category_id
-            LEFT JOIN news_topic t ON t.id = n.topic_id
+            FROM `content` n
+            LEFT JOIN content_category c ON c.id = n.category_id
+            LEFT JOIN content_topic t ON t.id = n.topic_id
             WHERE n.id = %s
             LIMIT 1
             ''',
@@ -581,7 +581,7 @@ def _query_pending_item_detail(item_type: str, item_id: int) -> Dict[str, Any]:
                 COALESCE(p.content, '') AS summary,
                 COALESCE(p.content, '') AS content,
                 '' AS cover_image,
-                p.related_news_id,
+                p.content_id,
                 COALESCE(n.title, '') AS related_news_title,
                 p.topic_id,
                 COALESCE(t.topic_name, '') AS topic_name,
@@ -598,15 +598,15 @@ def _query_pending_item_detail(item_type: str, item_id: int) -> Dict[str, Any]:
                 p.updated_at,
                 '' AS source,
                 COALESCE(u.nickname, u.username, '') AS editor,
-                NULL AS news_id,
+                NULL AS content_id,
                 NULL AS parent_id,
                 '' AS parent_content,
                 NULL AS media_json,
                 '' AS reason,
                 NULL AS publish_time
             FROM community_post p
-            LEFT JOIN news n ON n.id = p.related_news_id
-            LEFT JOIN news_topic t ON t.id = p.topic_id
+            LEFT JOIN `content` n ON n.id = p.content_id
+            LEFT JOIN content_topic t ON t.id = p.topic_id
             LEFT JOIN user u ON u.id = p.user_id
             WHERE p.id = %s
             LIMIT 1
@@ -623,7 +623,7 @@ def _query_pending_item_detail(item_type: str, item_id: int) -> Dict[str, Any]:
             '''
             SELECT
                 c.id,
-                c.news_id,
+                c.content_id,
                 c.user_id,
                 c.parent_id,
                 c.content,
@@ -644,7 +644,7 @@ def _query_pending_item_detail(item_type: str, item_id: int) -> Dict[str, Any]:
                 COALESCE(u.nickname, u.username, '') AS submitter,
                 'news' AS target_type,
                 '' AS related_news_title,
-                NULL AS related_news_id,
+                NULL AS content_id,
                 '' AS summary,
                 '' AS cover_image,
                 COALESCE(n.source, '') AS editor,
@@ -653,12 +653,12 @@ def _query_pending_item_detail(item_type: str, item_id: int) -> Dict[str, Any]:
                 0 AS heat_score,
                 '' AS reason,
                 n.publish_time
-            FROM news_comment c
-            LEFT JOIN news n ON n.id = c.news_id
-            LEFT JOIN news_category cg ON cg.id = n.category_id
-            LEFT JOIN news_topic t ON t.id = n.topic_id
+            FROM content_comment c
+            LEFT JOIN `content` n ON n.id = c.content_id
+            LEFT JOIN content_category cg ON cg.id = n.category_id
+            LEFT JOIN content_topic t ON t.id = n.topic_id
             LEFT JOIN user u ON u.id = c.user_id
-            LEFT JOIN news_comment parent ON parent.id = c.parent_id
+            LEFT JOIN content_comment parent ON parent.id = c.parent_id
             WHERE c.id = %s
             LIMIT 1
             ''',
@@ -691,7 +691,7 @@ def _query_pending_item_detail(item_type: str, item_id: int) -> Dict[str, Any]:
                 COALESCE(u.nickname, u.username, '') AS submitter,
                 'post' AS target_type,
                 COALESCE(n.title, '') AS source,
-                COALESCE(p.related_news_id, NULL) AS related_news_id,
+                COALESCE(p.content_id, NULL) AS content_id,
                 '' AS summary,
                 '' AS cover_image,
                 COALESCE(u.nickname, u.username, '') AS editor,
@@ -702,8 +702,8 @@ def _query_pending_item_detail(item_type: str, item_id: int) -> Dict[str, Any]:
                 NULL AS publish_time
             FROM post_comment c
             LEFT JOIN community_post p ON p.id = c.post_id
-            LEFT JOIN news n ON n.id = p.related_news_id
-            LEFT JOIN news_topic t ON t.id = p.topic_id
+            LEFT JOIN `content` n ON n.id = p.content_id
+            LEFT JOIN content_topic t ON t.id = p.topic_id
             LEFT JOIN user u ON u.id = c.user_id
             LEFT JOIN post_comment parent ON parent.id = c.parent_id
             WHERE c.id = %s
@@ -768,8 +768,8 @@ def _review_comment_item(item_id: int, action: str, reason: str) -> ReviewAction
         with connection.cursor() as cursor:
             cursor.execute(
                 '''
-                SELECT id, news_id, NULL AS post_id, status
-                FROM news_comment
+                SELECT id, content_id, NULL AS post_id, status
+                FROM content_comment
                 WHERE id = %s
                 LIMIT 1
                 ''',
@@ -783,7 +783,7 @@ def _review_comment_item(item_id: int, action: str, reason: str) -> ReviewAction
             if row is None:
                 cursor.execute(
                     '''
-                    SELECT id, NULL AS news_id, post_id, status
+                    SELECT id, NULL AS content_id, post_id, status
                     FROM post_comment
                     WHERE id = %s
                     LIMIT 1
@@ -797,7 +797,7 @@ def _review_comment_item(item_id: int, action: str, reason: str) -> ReviewAction
                 parent_table = 'community_post'
                 parent_id = int(row.get('post_id') or 0)
             else:
-                parent_id = int(row.get('news_id') or 0)
+                parent_id = int(row.get('content_id') or 0)
 
             old_status = _normalize_status(row.get('status'))
             new_status = _resolve_target_status('comment', action)
@@ -832,11 +832,11 @@ def _review_comment_item(item_id: int, action: str, reason: str) -> ReviewAction
 
 
 def _review_news_item(item_id: int, action: str, reason: str) -> ReviewActionResult:
-    row = execute_one('SELECT id, status FROM news WHERE id = %s LIMIT 1', [item_id])
+    row = execute_one('SELECT id, status FROM `content` WHERE id = %s LIMIT 1', [item_id])
     if row is None:
         raise AppException(code=404, message='内容不存在')
     new_status = _resolve_target_status('news', action)
-    execute_update('UPDATE news SET status = %s, updated_at = NOW() WHERE id = %s', [new_status, item_id])
+    execute_update('UPDATE `content` SET status = %s, updated_at = NOW() WHERE id = %s', [new_status, item_id])
     return ReviewActionResult(
         item_type='news',
         item_id=item_id,
@@ -950,7 +950,7 @@ def _admin_ranking_summary(news_limit: int = 10, community_limit: int = 10) -> D
     return AdminRankingSummary(
         news_hot_count=max(news_limit, 0),
         community_hot_count=max(community_limit, 0),
-        today_news_count=_safe_count('SELECT COUNT(*) AS total FROM news WHERE DATE(created_at) = CURDATE()'),
+        today_news_count=_safe_count('SELECT COUNT(*) AS total FROM `content` WHERE DATE(created_at) = CURDATE()'),
         today_post_count=_safe_count('SELECT COUNT(*) AS total FROM community_post WHERE DATE(created_at) = CURDATE()'),
     ).model_dump()
 
@@ -972,8 +972,8 @@ def get_admin_news_hot_ranking(
     count_row = execute_one(
         f"""
         SELECT COUNT(*) AS total
-        FROM news n
-        LEFT JOIN news_category nc ON nc.id = n.category_id
+        FROM `content` n
+        LEFT JOIN content_category nc ON nc.id = n.category_id
         {where_sql}
         """,
         params,
@@ -998,8 +998,8 @@ def get_admin_news_hot_ranking(
             ) AS heat_score,
             n.publish_time,
             n.status
-        FROM news n
-        LEFT JOIN news_category nc ON nc.id = n.category_id
+        FROM `content` n
+        LEFT JOIN content_category nc ON nc.id = n.category_id
         {where_sql}
         ORDER BY
             CASE
@@ -1100,9 +1100,9 @@ def _news_base_select(feature_column: str | None) -> str:
             {feature_select}
             n.created_at,
             n.updated_at
-        FROM news n
-        LEFT JOIN news_category c ON c.id = n.category_id
-        LEFT JOIN news_topic t ON t.id = n.topic_id
+        FROM `content` n
+        LEFT JOIN content_category c ON c.id = n.category_id
+        LEFT JOIN content_topic t ON t.id = n.topic_id
     """
 
 
@@ -1150,11 +1150,11 @@ def _build_admin_news_where(
 
 def _admin_news_summary(feature_column: str | None) -> Dict[str, Any]:
     return AdminNewsSummary(
-        total_count=_safe_count('SELECT COUNT(*) AS total FROM news'),
-        pending_count=_safe_count('SELECT COUNT(*) AS total FROM news WHERE status = 3'),
-        published_count=_safe_count('SELECT COUNT(*) AS total FROM news WHERE status = 1'),
-        offline_count=_safe_count('SELECT COUNT(*) AS total FROM news WHERE status = 0'),
-        unbound_topic_count=_safe_count('SELECT COUNT(*) AS total FROM news WHERE topic_id IS NULL'),
+        total_count=_safe_count('SELECT COUNT(*) AS total FROM `content`'),
+        pending_count=_safe_count('SELECT COUNT(*) AS total FROM `content` WHERE status = 3'),
+        published_count=_safe_count('SELECT COUNT(*) AS total FROM `content` WHERE status = 1'),
+        offline_count=_safe_count('SELECT COUNT(*) AS total FROM `content` WHERE status = 0'),
+        unbound_topic_count=_safe_count('SELECT COUNT(*) AS total FROM `content` WHERE topic_id IS NULL'),
         feature_supported=bool(feature_column),
     ).model_dump()
 
@@ -1164,7 +1164,7 @@ def get_admin_news_options() -> Dict[str, Any]:
     categories = execute_query(
         """
         SELECT id, name, code
-        FROM news_category
+        FROM content_category
         WHERE status = 1
         ORDER BY sort ASC, id ASC
         """
@@ -1172,7 +1172,7 @@ def get_admin_news_options() -> Dict[str, Any]:
     topics = execute_query(
         """
         SELECT id, topic_name, heat_score
-        FROM news_topic
+        FROM content_topic
         WHERE status = 1
         ORDER BY heat_score DESC, id ASC
         """
@@ -1180,7 +1180,7 @@ def get_admin_news_options() -> Dict[str, Any]:
     sources = execute_query(
         """
         SELECT DISTINCT source
-        FROM news
+        FROM `content`
         WHERE source IS NOT NULL AND source <> ''
         ORDER BY source ASC
         LIMIT 100
@@ -1221,7 +1221,7 @@ def get_admin_news_list(
     normalized_page = max(page, 1)
     normalized_page_size = max(page_size, 1)
     offset = (normalized_page - 1) * normalized_page_size
-    count_row = execute_one(f'SELECT COUNT(*) AS total FROM news n {where_sql}', params)
+    count_row = execute_one(f'SELECT COUNT(*) AS total FROM `content` n {where_sql}', params)
     total = int(count_row.get('total') or 0) if count_row else 0
     sql = _news_base_select(feature_column) + f"""
         {where_sql}
@@ -1255,14 +1255,14 @@ def update_admin_news(news_id: int, request: AdminNewsUpdateRequest, current_use
     if not request.content.strip():
         raise AppException(code=400, message='News content is required')
     if request.category_id is not None:
-        category = execute_one('SELECT id FROM news_category WHERE id = %s LIMIT 1', [request.category_id])
+        category = execute_one('SELECT id FROM content_category WHERE id = %s LIMIT 1', [request.category_id])
         if category is None:
             raise AppException(code=404, message='News topic not found')
     import json
     tags_json = json.dumps(request.tags, ensure_ascii=False) if request.tags else None
     affected = execute_update(
         """
-        UPDATE news
+        UPDATE `content`
         SET title = %s,
             summary = %s,
             content = %s,
@@ -1292,10 +1292,10 @@ def update_admin_news(news_id: int, request: AdminNewsUpdateRequest, current_use
 
 def update_admin_news_topic(news_id: int, request: AdminNewsTopicRequest, current_user: Any | None = None) -> Dict[str, Any]:
     if request.topic_id is not None:
-        topic = execute_one('SELECT id FROM news_topic WHERE id = %s LIMIT 1', [request.topic_id])
+        topic = execute_one('SELECT id FROM content_topic WHERE id = %s LIMIT 1', [request.topic_id])
         if topic is None:
             raise AppException(code=404, message='News topic not found')
-    affected = execute_update('UPDATE news SET topic_id = %s, updated_at = NOW() WHERE id = %s', [request.topic_id, news_id])
+    affected = execute_update('UPDATE `content` SET topic_id = %s, updated_at = NOW() WHERE id = %s', [request.topic_id, news_id])
     if affected == 0:
         raise AppException(code=404, message='News not found')
     write_admin_operation_log(
@@ -1314,7 +1314,7 @@ def set_admin_news_feature(news_id: int, featured: bool) -> Dict[str, Any]:
     feature_column = _feature_column()
     if not feature_column:
         raise AppException(code=400, message='Current news table does not support featured field')
-    affected = execute_update(f'UPDATE news SET {feature_column} = %s, updated_at = NOW() WHERE id = %s', [1 if featured else 0, news_id])
+    affected = execute_update(f'UPDATE `content` SET {feature_column} = %s, updated_at = NOW() WHERE id = %s', [1 if featured else 0, news_id])
     if affected == 0:
         raise AppException(code=404, message='News not found')
     return AdminNewsActionResult(news_id=news_id, action='feature' if featured else 'unfeature', updated=True, message='Success').model_dump()
@@ -1472,7 +1472,7 @@ def _post_base_select(feature_column: str | None) -> str:
             p.user_id,
             p.title,
             COALESCE(p.content, '') AS content,
-            p.related_news_id,
+            p.content_id,
             COALESCE(n.title, '') AS related_news_title,
             p.topic_id,
             COALESCE(t.topic_name, '') AS topic_name,
@@ -1489,8 +1489,8 @@ def _post_base_select(feature_column: str | None) -> str:
             p.updated_at
         FROM community_post p
         LEFT JOIN user u ON u.id = p.user_id
-        LEFT JOIN news n ON n.id = p.related_news_id
-        LEFT JOIN news_topic t ON t.id = p.topic_id
+        LEFT JOIN `content` n ON n.id = p.content_id
+        LEFT JOIN content_topic t ON t.id = p.topic_id
     """
 
 
@@ -1779,15 +1779,15 @@ def _query_admin_news_comments(
         f"""
         SELECT
             'news' AS comment_type,
-            c.id, c.news_id AS target_id, c.user_id, c.parent_id, c.content, NULL AS media_json, c.like_count, c.status, c.created_at, c.updated_at,
+            c.id, c.content_id AS target_id, c.user_id, c.parent_id, c.content, NULL AS media_json, c.like_count, c.status, c.created_at, c.updated_at,
             COALESCE(u.username, '') AS username, COALESCE(u.nickname, '') AS nickname,
             COALESCE(n.title, '') AS target_title, COALESCE(n.source, '') AS target_source,
             COALESCE(parent.content, '') AS parent_content,
-            (SELECT COUNT(*) FROM news_comment child WHERE child.parent_id = c.id AND child.status <> 4) AS reply_count
-        FROM news_comment c
+            (SELECT COUNT(*) FROM content_comment child WHERE child.parent_id = c.id AND child.status <> 4) AS reply_count
+        FROM content_comment c
         LEFT JOIN user u ON u.id = c.user_id
-        LEFT JOIN news n ON n.id = c.news_id
-        LEFT JOIN news_comment parent ON parent.id = c.parent_id
+        LEFT JOIN `content` n ON n.id = c.content_id
+        LEFT JOIN content_comment parent ON parent.id = c.parent_id
         {where_sql}
         """,
         params,
@@ -1829,15 +1829,15 @@ def _query_admin_post_comments(
 
 
 def _admin_comment_summary() -> Dict[str, Any]:
-    news_count = _safe_count('SELECT COUNT(*) AS total FROM news_comment')
+    news_count = _safe_count('SELECT COUNT(*) AS total FROM content_comment')
     post_count = _safe_count('SELECT COUNT(*) AS total FROM post_comment')
     return AdminCommentSummary(
         total_count=news_count + post_count,
         news_comment_count=news_count,
         post_comment_count=post_count,
-        pending_count=_safe_count('SELECT COUNT(*) AS total FROM news_comment WHERE status = 3') + _safe_count('SELECT COUNT(*) AS total FROM post_comment WHERE status = 3'),
-        folded_count=_safe_count('SELECT COUNT(*) AS total FROM news_comment WHERE status = 2') + _safe_count('SELECT COUNT(*) AS total FROM post_comment WHERE status = 2'),
-        deleted_count=_safe_count('SELECT COUNT(*) AS total FROM news_comment WHERE status = 4') + _safe_count('SELECT COUNT(*) AS total FROM post_comment WHERE status = 4'),
+        pending_count=_safe_count('SELECT COUNT(*) AS total FROM content_comment WHERE status = 3') + _safe_count('SELECT COUNT(*) AS total FROM post_comment WHERE status = 3'),
+        folded_count=_safe_count('SELECT COUNT(*) AS total FROM content_comment WHERE status = 2') + _safe_count('SELECT COUNT(*) AS total FROM post_comment WHERE status = 2'),
+        deleted_count=_safe_count('SELECT COUNT(*) AS total FROM content_comment WHERE status = 4') + _safe_count('SELECT COUNT(*) AS total FROM post_comment WHERE status = 4'),
         reported_count=0,
         report_supported=False,
     ).model_dump()
@@ -1898,16 +1898,16 @@ def _comment_detail_row(comment_type: str, comment_id: int) -> Dict[str, Any] | 
             """
             SELECT
                 'news' AS comment_type,
-                c.id, c.news_id AS target_id, c.user_id, c.parent_id, c.content, NULL AS media_json, c.like_count, c.status, c.created_at, c.updated_at,
+                c.id, c.content_id AS target_id, c.user_id, c.parent_id, c.content, NULL AS media_json, c.like_count, c.status, c.created_at, c.updated_at,
                 COALESCE(u.username, '') AS username, COALESCE(u.nickname, '') AS nickname,
                 COALESCE(n.title, '') AS target_title, COALESCE(n.source, '') AS target_source,
                 n.publish_time AS target_publish_time, COALESCE(n.summary, '') AS target_summary,
                 COALESCE(parent.content, '') AS parent_content,
-                (SELECT COUNT(*) FROM news_comment child WHERE child.parent_id = c.id AND child.status <> 4) AS reply_count
-            FROM news_comment c
+                (SELECT COUNT(*) FROM content_comment child WHERE child.parent_id = c.id AND child.status <> 4) AS reply_count
+            FROM content_comment c
             LEFT JOIN user u ON u.id = c.user_id
-            LEFT JOIN news n ON n.id = c.news_id
-            LEFT JOIN news_comment parent ON parent.id = c.parent_id
+            LEFT JOIN `content` n ON n.id = c.content_id
+            LEFT JOIN content_comment parent ON parent.id = c.parent_id
             WHERE c.id = %s
             LIMIT 1
             """,
@@ -1956,7 +1956,7 @@ def get_admin_comment_detail(comment_type: str, comment_id: int) -> Dict[str, An
             """
             SELECT c.id, c.user_id, COALESCE(u.username, '') AS username, COALESCE(u.nickname, '') AS nickname,
                    COALESCE(c.content, '') AS content, NULL AS media_json, c.like_count, c.status, c.created_at
-            FROM news_comment c
+            FROM content_comment c
             LEFT JOIN user u ON u.id = c.user_id
             WHERE c.parent_id = %s
             ORDER BY c.created_at DESC, c.id DESC
@@ -2091,7 +2091,7 @@ def _hot_related_target(target_type: str, target_id: Any) -> Dict[str, Any]:
         return {'type': target_type, 'id': None, 'title': '', 'missing': True}
     normalized = _normalize_hot_target_type(target_type)
     if normalized == 'news':
-        row = execute_one('SELECT id, title, source, status FROM news WHERE id = %s LIMIT 1', [target_id])
+        row = execute_one('SELECT id, title, source, status FROM `content` WHERE id = %s LIMIT 1', [target_id])
         if not row:
             return {'type': normalized, 'id': target_id, 'title': '', 'missing': True}
         return {'type': normalized, 'id': int(row.get('id') or 0), 'title': str(row.get('title') or ''), 'source': str(row.get('source') or ''), 'status': _normalize_status(row.get('status')), 'missing': False}
@@ -2101,7 +2101,7 @@ def _hot_related_target(target_type: str, target_id: Any) -> Dict[str, Any]:
             return {'type': normalized, 'id': target_id, 'title': '', 'missing': True}
         return {'type': normalized, 'id': int(row.get('id') or 0), 'title': str(row.get('title') or ''), 'user_id': row.get('user_id'), 'status': _normalize_status(row.get('status')), 'missing': False}
     if normalized == 'topic':
-        row = execute_one('SELECT id, topic_name, summary, status FROM news_topic WHERE id = %s LIMIT 1', [target_id])
+        row = execute_one('SELECT id, topic_name, summary, status FROM content_topic WHERE id = %s LIMIT 1', [target_id])
         if not row:
             return {'type': normalized, 'id': target_id, 'title': '', 'missing': True}
         return {'type': normalized, 'id': int(row.get('id') or 0), 'title': str(row.get('topic_name') or ''), 'summary': str(row.get('summary') or ''), 'status': _normalize_status(row.get('status')), 'missing': False}
@@ -2175,7 +2175,7 @@ def _admin_hot_summary() -> Dict[str, Any]:
         total_count=_safe_count('SELECT COUNT(*) AS total FROM hot_topic'),
         news_hot_count=_safe_count("SELECT COUNT(*) AS total FROM hot_topic WHERE target_type = 'news'"),
         community_hot_count=_safe_count("SELECT COUNT(*) AS total FROM hot_topic WHERE target_type IN ('post', 'community_post')"),
-        topic_hot_count=_safe_count("SELECT COUNT(*) AS total FROM hot_topic WHERE target_type IN ('topic', 'news_topic')"),
+        topic_hot_count=_safe_count("SELECT COUNT(*) AS total FROM hot_topic WHERE target_type IN ('topic', 'content_topic')"),
         pinned_count=0,
         hidden_count=_safe_count('SELECT COUNT(*) AS total FROM hot_topic WHERE status = 0'),
     ).model_dump()
@@ -2257,7 +2257,7 @@ def refresh_admin_hot_topic_heat(hot_id: int) -> Dict[str, Any]:
     target = detail.get('related_target') or {}
     heat_score = int(detail.get('heat_score') or 0)
     if target.get('type') == 'news' and target.get('id'):
-        row = execute_one('SELECT view_count, like_count, comment_count, favorite_count FROM news WHERE id = %s LIMIT 1', [target.get('id')])
+        row = execute_one('SELECT view_count, like_count, comment_count, favorite_count FROM `content` WHERE id = %s LIMIT 1', [target.get('id')])
         if row:
             heat_score = int(row.get('view_count') or 0) + int(row.get('like_count') or 0) * 3 + int(row.get('comment_count') or 0) * 5 + int(row.get('favorite_count') or 0) * 4
     elif target.get('type') == 'post' and target.get('id'):
@@ -2265,7 +2265,7 @@ def refresh_admin_hot_topic_heat(hot_id: int) -> Dict[str, Any]:
         if row:
             heat_score = int(row.get('heat_score') or 0) or (int(row.get('like_count') or 0) * 3 + int(row.get('comment_count') or 0) * 5 + int(row.get('favorite_count') or 0) * 4)
     elif target.get('type') == 'topic' and target.get('id'):
-        row = execute_one('SELECT heat_score FROM news_topic WHERE id = %s LIMIT 1', [target.get('id')])
+        row = execute_one('SELECT heat_score FROM content_topic WHERE id = %s LIMIT 1', [target.get('id')])
         if row:
             heat_score = int(row.get('heat_score') or 0)
     affected = execute_update('UPDATE hot_topic SET heat_score = %s, updated_at = NOW() WHERE id = %s', [heat_score, hot_id])
@@ -2316,11 +2316,11 @@ def _build_topic_where(keyword: str | None = None, status: int | None = None, ha
 
 
 def _topic_base_sql() -> str:
-    return "FROM news_topic t LEFT JOIN (SELECT topic_id, COUNT(*) AS news_count FROM news WHERE topic_id IS NOT NULL GROUP BY topic_id) nc ON nc.topic_id = t.id"
+    return "FROM content_topic t LEFT JOIN (SELECT topic_id, COUNT(*) AS news_count FROM `content` WHERE topic_id IS NOT NULL GROUP BY topic_id) nc ON nc.topic_id = t.id"
 
 
 def _admin_topic_summary() -> Dict[str, Any]:
-    return AdminTopicSummary(total_count=_safe_count('SELECT COUNT(*) AS total FROM news_topic'), enabled_count=_safe_count('SELECT COUNT(*) AS total FROM news_topic WHERE status = 1'), disabled_count=_safe_count('SELECT COUNT(*) AS total FROM news_topic WHERE status = 0'), with_news_count=_safe_count('SELECT COUNT(DISTINCT topic_id) AS total FROM news WHERE topic_id IS NOT NULL'), without_news_count=_safe_count('SELECT COUNT(*) AS total FROM news_topic t WHERE NOT EXISTS (SELECT 1 FROM news n WHERE n.topic_id = t.id LIMIT 1)')).model_dump()
+    return AdminTopicSummary(total_count=_safe_count('SELECT COUNT(*) AS total FROM content_topic'), enabled_count=_safe_count('SELECT COUNT(*) AS total FROM content_topic WHERE status = 1'), disabled_count=_safe_count('SELECT COUNT(*) AS total FROM content_topic WHERE status = 0'), with_news_count=_safe_count('SELECT COUNT(DISTINCT topic_id) AS total FROM `content` WHERE topic_id IS NOT NULL'), without_news_count=_safe_count('SELECT COUNT(*) AS total FROM content_topic t WHERE NOT EXISTS (SELECT 1 FROM `content` n WHERE n.topic_id = t.id LIMIT 1)')).model_dump()
 
 
 def get_admin_topic_options() -> Dict[str, Any]:
@@ -2349,7 +2349,7 @@ def get_admin_topic_detail(topic_id: int) -> Dict[str, Any]:
     if not row:
         raise AppException(code=404, message='Topic not found')
     payload = _build_admin_topic_item(row)
-    recent = execute_query("SELECT n.id, n.title, COALESCE(c.name, '') AS category_name, COALESCE(n.source, '') AS source, n.publish_time, n.status, n.topic_id FROM news n LEFT JOIN news_category c ON c.id = n.category_id WHERE n.topic_id = %s ORDER BY n.publish_time DESC, n.id DESC LIMIT 5", [topic_id])
+    recent = execute_query("SELECT n.id, n.title, COALESCE(c.name, '') AS category_name, COALESCE(n.source, '') AS source, n.publish_time, n.status, n.topic_id FROM `content` n LEFT JOIN content_category c ON c.id = n.category_id WHERE n.topic_id = %s ORDER BY n.publish_time DESC, n.id DESC LIMIT 5", [topic_id])
     payload['recent_news'] = [AdminTopicNewsItem.model_validate(_build_admin_topic_news_item(item)).model_dump() for item in recent]
     return AdminTopicDetail.model_validate(payload).model_dump()
 
@@ -2358,7 +2358,7 @@ def create_admin_topic(request: AdminTopicPayload) -> Dict[str, Any]:
     topic_name = request.topic_name.strip()
     if not topic_name:
         raise AppException(code=400, message='Topic name is required')
-    new_id = execute_insert('INSERT INTO news_topic (topic_name, summary, keyword_list, heat_score, status, created_at, updated_at) VALUES (%s, %s, %s, %s, %s, NOW(), NOW())', [topic_name, request.summary or '', _topic_keywords_to_json(request.keyword_list), request.heat_score or 0, request.status])
+    new_id = execute_insert('INSERT INTO content_topic (topic_name, summary, keyword_list, heat_score, status, created_at, updated_at) VALUES (%s, %s, %s, %s, %s, NOW(), NOW())', [topic_name, request.summary or '', _topic_keywords_to_json(request.keyword_list), request.heat_score or 0, request.status])
     return AdminTopicActionResult(topic_id=int(new_id), action='create', status=request.status, status_label=_topic_status_label(request.status), message='Success').model_dump()
 
 
@@ -2366,21 +2366,21 @@ def update_admin_topic(topic_id: int, request: AdminTopicPayload) -> Dict[str, A
     topic_name = request.topic_name.strip()
     if not topic_name:
         raise AppException(code=400, message='Topic name is required')
-    affected = execute_update('UPDATE news_topic SET topic_name = %s, summary = %s, keyword_list = %s, heat_score = %s, status = %s, updated_at = NOW() WHERE id = %s', [topic_name, request.summary or '', _topic_keywords_to_json(request.keyword_list), request.heat_score or 0, request.status, topic_id])
+    affected = execute_update('UPDATE content_topic SET topic_name = %s, summary = %s, keyword_list = %s, heat_score = %s, status = %s, updated_at = NOW() WHERE id = %s', [topic_name, request.summary or '', _topic_keywords_to_json(request.keyword_list), request.heat_score or 0, request.status, topic_id])
     if affected == 0:
         raise AppException(code=404, message='Topic not found')
     return AdminTopicActionResult(topic_id=topic_id, action='update', status=request.status, status_label=_topic_status_label(request.status), message='Success').model_dump()
 
 
 def update_admin_topic_status(topic_id: int, request: AdminTopicStatusRequest) -> Dict[str, Any]:
-    affected = execute_update('UPDATE news_topic SET status = %s, updated_at = NOW() WHERE id = %s', [request.status, topic_id])
+    affected = execute_update('UPDATE content_topic SET status = %s, updated_at = NOW() WHERE id = %s', [request.status, topic_id])
     if affected == 0:
         raise AppException(code=404, message='Topic not found')
     return AdminTopicActionResult(topic_id=topic_id, action='status', status=request.status, status_label=_topic_status_label(request.status), message='Success').model_dump()
 
 
 def get_admin_topic_news(topic_id: int, keyword: str | None = None, status: int | None = None, page: int = 1, page_size: int = 10) -> Dict[str, Any]:
-    if not execute_one('SELECT id FROM news_topic WHERE id = %s LIMIT 1', [topic_id]):
+    if not execute_one('SELECT id FROM content_topic WHERE id = %s LIMIT 1', [topic_id]):
         raise AppException(code=404, message='Topic not found')
     conditions = ['n.topic_id = %s']
     params: list[Any] = [topic_id]
@@ -2391,17 +2391,17 @@ def get_admin_topic_news(topic_id: int, keyword: str | None = None, status: int 
         conditions.append('n.status = %s')
         params.append(status)
     where_sql = 'WHERE ' + ' AND '.join(conditions)
-    total_row = execute_one(f'SELECT COUNT(*) AS total FROM news n {where_sql}', params)
+    total_row = execute_one(f'SELECT COUNT(*) AS total FROM `content` n {where_sql}', params)
     total = int((total_row or {}).get('total') or 0)
     normalized_page = max(page, 1)
     normalized_page_size = max(page_size, 1)
     offset = (normalized_page - 1) * normalized_page_size
-    rows = execute_query(f"SELECT n.id, n.title, COALESCE(c.name, '') AS category_name, COALESCE(n.source, '') AS source, n.publish_time, n.status, n.topic_id FROM news n LEFT JOIN news_category c ON c.id = n.category_id {where_sql} ORDER BY n.publish_time DESC, n.id DESC LIMIT %s OFFSET %s", params + [normalized_page_size, offset])
+    rows = execute_query(f"SELECT n.id, n.title, COALESCE(c.name, '') AS category_name, COALESCE(n.source, '') AS source, n.publish_time, n.status, n.topic_id FROM `content` n LEFT JOIN content_category c ON c.id = n.category_id {where_sql} ORDER BY n.publish_time DESC, n.id DESC LIMIT %s OFFSET %s", params + [normalized_page_size, offset])
     return AdminTopicNewsResponse(items=[AdminTopicNewsItem.model_validate(_build_admin_topic_news_item(row)) for row in rows], total=total, page=normalized_page, page_size=normalized_page_size).model_dump()
 
 
 def get_admin_topic_candidate_news(topic_id: int, keyword: str | None = None, status: int | None = None, page: int = 1, page_size: int = 10) -> Dict[str, Any]:
-    if not execute_one('SELECT id FROM news_topic WHERE id = %s LIMIT 1', [topic_id]):
+    if not execute_one('SELECT id FROM content_topic WHERE id = %s LIMIT 1', [topic_id]):
         raise AppException(code=404, message='Topic not found')
     conditions = ['(n.topic_id IS NULL OR n.topic_id <> %s)']
     params: list[Any] = [topic_id]
@@ -2412,26 +2412,26 @@ def get_admin_topic_candidate_news(topic_id: int, keyword: str | None = None, st
         conditions.append('n.status = %s')
         params.append(status)
     where_sql = 'WHERE ' + ' AND '.join(conditions)
-    total_row = execute_one(f'SELECT COUNT(*) AS total FROM news n {where_sql}', params)
+    total_row = execute_one(f'SELECT COUNT(*) AS total FROM `content` n {where_sql}', params)
     total = int((total_row or {}).get('total') or 0)
     normalized_page = max(page, 1)
     normalized_page_size = max(page_size, 1)
     offset = (normalized_page - 1) * normalized_page_size
-    rows = execute_query(f"SELECT n.id, n.title, COALESCE(c.name, '') AS category_name, COALESCE(n.source, '') AS source, n.publish_time, n.status, n.topic_id FROM news n LEFT JOIN news_category c ON c.id = n.category_id {where_sql} ORDER BY n.publish_time DESC, n.id DESC LIMIT %s OFFSET %s", params + [normalized_page_size, offset])
+    rows = execute_query(f"SELECT n.id, n.title, COALESCE(c.name, '') AS category_name, COALESCE(n.source, '') AS source, n.publish_time, n.status, n.topic_id FROM `content` n LEFT JOIN content_category c ON c.id = n.category_id {where_sql} ORDER BY n.publish_time DESC, n.id DESC LIMIT %s OFFSET %s", params + [normalized_page_size, offset])
     return AdminTopicNewsResponse(items=[AdminTopicNewsItem.model_validate(_build_admin_topic_news_item(row)) for row in rows], total=total, page=normalized_page, page_size=normalized_page_size).model_dump()
 
 
 def bind_admin_topic_news(topic_id: int, request: AdminTopicBindNewsRequest) -> Dict[str, Any]:
-    if not execute_one('SELECT id FROM news_topic WHERE id = %s LIMIT 1', [topic_id]):
+    if not execute_one('SELECT id FROM content_topic WHERE id = %s LIMIT 1', [topic_id]):
         raise AppException(code=404, message='Topic not found')
     news_ids = sorted({int(item) for item in request.news_ids if int(item) > 0})
     if not news_ids:
         raise AppException(code=400, message='news_ids is required')
     placeholders = ','.join(['%s'] * len(news_ids))
-    exists_row = execute_one(f'SELECT COUNT(*) AS total FROM news WHERE id IN ({placeholders})', news_ids)
+    exists_row = execute_one(f'SELECT COUNT(*) AS total FROM `content` WHERE id IN ({placeholders})', news_ids)
     if int((exists_row or {}).get('total') or 0) != len(news_ids):
         raise AppException(code=400, message='Some news ids do not exist')
-    affected = execute_update(f'UPDATE news SET topic_id = %s, updated_at = NOW() WHERE id IN ({placeholders})', [topic_id] + news_ids)
+    affected = execute_update(f'UPDATE `content` SET topic_id = %s, updated_at = NOW() WHERE id IN ({placeholders})', [topic_id] + news_ids)
     return AdminTopicActionResult(topic_id=topic_id, action='bind_news', affected_count=affected, message='Success').model_dump()
 
 
@@ -2440,7 +2440,7 @@ def unbind_admin_topic_news(topic_id: int, request: AdminTopicBindNewsRequest) -
     if not news_ids:
         raise AppException(code=400, message='news_ids is required')
     placeholders = ','.join(['%s'] * len(news_ids))
-    affected = execute_update(f'UPDATE news SET topic_id = NULL, updated_at = NOW() WHERE topic_id = %s AND id IN ({placeholders})', [topic_id] + news_ids)
+    affected = execute_update(f'UPDATE `content` SET topic_id = NULL, updated_at = NOW() WHERE topic_id = %s AND id IN ({placeholders})', [topic_id] + news_ids)
     return AdminTopicActionResult(topic_id=topic_id, action='unbind_news', affected_count=affected, message='Success').model_dump()
 
 # ── Dashboard 5 分钟服务端缓存 ──
@@ -2459,13 +2459,13 @@ def get_dashboard() -> AdminDashboard:
 
     try:
         user_count = _safe_count('SELECT COUNT(*) AS total FROM user')
-        news_count = _safe_count('SELECT COUNT(*) AS total FROM news WHERE status = 1')
+        news_count = _safe_count('SELECT COUNT(*) AS total FROM `content` WHERE status = 1')
         post_count = _safe_count('SELECT COUNT(*) AS total FROM community_post')
         # pending_count: 只统计真正待审核的 (status=3)
-        pending_news = _safe_count('SELECT COUNT(*) AS total FROM news WHERE status = 3')
+        pending_news = _safe_count('SELECT COUNT(*) AS total FROM `content` WHERE status = 3')
         pending_posts = _safe_count('SELECT COUNT(*) AS total FROM community_post WHERE status = 3')
         pending_comments = (
-            _safe_count('SELECT COUNT(*) AS total FROM news_comment WHERE status = 3')
+            _safe_count('SELECT COUNT(*) AS total FROM content_comment WHERE status = 3')
             + _safe_count('SELECT COUNT(*) AS total FROM post_comment WHERE status = 3')
         )
         pending_total = pending_news + pending_posts + pending_comments
@@ -2506,7 +2506,7 @@ def get_dashboard() -> AdminDashboard:
             pending_news_count=pending_news,
             pending_post_count=pending_posts,
             pending_comment_count=pending_comments,
-            today_news_count=_safe_count('SELECT COUNT(*) AS total FROM news WHERE DATE(created_at) = CURDATE()'),
+            today_news_count=_safe_count('SELECT COUNT(*) AS total FROM `content` WHERE DATE(created_at) = CURDATE()'),
             today_user_count=_safe_count('SELECT COUNT(*) AS total FROM user WHERE DATE(created_at) = CURDATE()'),
             today_new_users=today_new_users,
             active_users_7d=active_users_7d,
@@ -2634,7 +2634,7 @@ def _get_user_behavior_stats(user_id: int) -> Dict[str, Any]:
     return {
         'post_count': _safe_count(f'SELECT COUNT(*) AS total FROM community_post WHERE user_id = {user_id}'),
         'comment_count': (
-            _safe_count(f'SELECT COUNT(*) AS total FROM news_comment WHERE user_id = {user_id}')
+            _safe_count(f'SELECT COUNT(*) AS total FROM content_comment WHERE user_id = {user_id}')
             + _safe_count(f'SELECT COUNT(*) AS total FROM post_comment WHERE user_id = {user_id}')
         ),
         'ai_generation_count': _safe_count(f'SELECT COUNT(*) AS total FROM ai_generate_record WHERE user_id = {user_id}'),
@@ -3317,7 +3317,7 @@ def _admin_parse_json_list(value: Any) -> list[Any]:
 
 def _admin_timeline_cache_check(topic_id: int) -> AdminTimelineCacheCheck:
     row = execute_one(
-        'SELECT timeline_json, source_news_ids FROM event_timeline WHERE topic_id = %s',
+        'SELECT timeline_json, source_content_ids FROM event_timeline WHERE topic_id = %s',
         [topic_id],
     )
     if row is None:
@@ -3344,7 +3344,7 @@ def _admin_timeline_cache_check(topic_id: int) -> AdminTimelineCacheCheck:
     if source_news_ids:
         placeholders = ','.join(['%s'] * len(source_news_ids))
         actual_rows = execute_query(
-            f'SELECT id FROM news WHERE id IN ({placeholders})',
+            f'SELECT id FROM `content` WHERE id IN ({placeholders})',
             source_news_ids,
         )
         actual_ids = {int(r['id']) for r in actual_rows}
@@ -3430,7 +3430,7 @@ def get_admin_timeline_list(
     # Build full list by joining news_topic + news count + event_timeline
     count_sql = f'''
         SELECT COUNT(*) AS total
-        FROM news_topic nt
+        FROM content_topic nt
         LEFT JOIN event_timeline et ON et.topic_id = nt.id
         {where_sql}
     '''
@@ -3447,11 +3447,11 @@ def get_admin_timeline_list(
             nt.updated_at AS topic_updated_at,
             et.id AS et_id,
             et.timeline_json,
-            et.source_news_ids,
+            et.source_content_ids,
             et.generate_status,
             et.generated_at,
             et.updated_at AS et_updated_at
-        FROM news_topic nt
+        FROM content_topic nt
         LEFT JOIN event_timeline et ON et.topic_id = nt.id
         {where_sql}
         ORDER BY COALESCE(et.updated_at, nt.updated_at) DESC, nt.id DESC
@@ -3516,7 +3516,7 @@ def get_admin_timeline_list(
                 cs = 'normal'
 
         # Count news for this topic
-        news_row = execute_one('SELECT COUNT(*) AS cnt FROM news WHERE topic_id = %s', [tid])
+        news_row = execute_one('SELECT COUNT(*) AS cnt FROM `content` WHERE topic_id = %s', [tid])
         news_cnt = int((news_row or {}).get('cnt') or 0)
 
         # Apply post-filtering
@@ -3586,12 +3586,12 @@ def get_admin_timeline_list(
 
 
 def get_admin_timeline_detail(topic_id: int) -> dict[str, Any]:
-    topic = execute_one('SELECT id, topic_name, keyword_list FROM news_topic WHERE id = %s', [topic_id])
+    topic = execute_one('SELECT id, topic_name, keyword_list FROM content_topic WHERE id = %s', [topic_id])
     if topic is None:
         raise AppException(code=404, message='话题不存在')
 
     tl_row = execute_one(
-        'SELECT timeline_json, source_news_ids, generate_status, generated_at, updated_at, error_message '
+        'SELECT timeline_json, source_content_ids, generate_status, generated_at, updated_at, error_message '
         'FROM event_timeline WHERE topic_id = %s',
         [topic_id],
     )
@@ -3634,13 +3634,13 @@ def get_admin_timeline_detail(topic_id: int) -> dict[str, Any]:
     if source_news_ids:
         placeholders = ','.join(['%s'] * len(source_news_ids))
         source_news = execute_query(
-            f'SELECT id, title, source, publish_time, status FROM news WHERE id IN ({placeholders}) ORDER BY publish_time ASC',
+            f'SELECT id, title, source, publish_time, status FROM `content` WHERE id IN ({placeholders}) ORDER BY publish_time ASC',
             source_news_ids,
         )
     else:
         # Fallback: show all news bound to this topic
         source_news = execute_query(
-            'SELECT id, title, source, publish_time, status FROM news WHERE topic_id = %s ORDER BY publish_time ASC',
+            'SELECT id, title, source, publish_time, status FROM `content` WHERE topic_id = %s ORDER BY publish_time ASC',
             [topic_id],
         )
 
@@ -3676,12 +3676,12 @@ def get_admin_timeline_source_news(
     page: int = 1,
     page_size: int = 10,
 ) -> dict[str, Any]:
-    topic = execute_one('SELECT id, topic_name FROM news_topic WHERE id = %s', [topic_id])
+    topic = execute_one('SELECT id, topic_name FROM content_topic WHERE id = %s', [topic_id])
     if topic is None:
         raise AppException(code=404, message='话题不存在')
 
     # Get source_news_ids from cache
-    tl_row = execute_one('SELECT source_news_ids FROM event_timeline WHERE topic_id = %s', [topic_id])
+    tl_row = execute_one('SELECT source_content_ids FROM event_timeline WHERE topic_id = %s', [topic_id])
     source_ids: set[int] = set()
     if tl_row:
         source_ids = set(_admin_parse_json_list(tl_row.get('source_news_ids')))
@@ -3699,12 +3699,12 @@ def get_admin_timeline_source_news(
 
     where_sql = 'WHERE ' + ' AND '.join(conditions)
 
-    total_row = execute_one(f'SELECT COUNT(*) AS total FROM news n {where_sql}', params)
+    total_row = execute_one(f'SELECT COUNT(*) AS total FROM `content` n {where_sql}', params)
     total = int((total_row or {}).get('total') or 0)
 
     offset = (max(page, 1) - 1) * max(page_size, 1)
     rows = execute_query(
-        f'SELECT id, title, source, publish_time, status FROM news n {where_sql} ORDER BY n.publish_time ASC LIMIT %s OFFSET %s',
+        f'SELECT id, title, source, publish_time, status FROM `content` n {where_sql} ORDER BY n.publish_time ASC LIMIT %s OFFSET %s',
         params + [max(page_size, 1), offset],
     )
 
@@ -4176,10 +4176,10 @@ def _analytics_active_user_count(start_time: str | None, end_time: str | None) -
 def get_admin_analytics_overview(start_time: str | None = None, end_time: str | None = None) -> Dict[str, Any]:
     total_users = _safe_count('SELECT COUNT(*) AS total FROM user')
     active_users = _analytics_active_user_count(start_time, end_time)
-    total_news = _safe_count('SELECT COUNT(*) AS total FROM news')
+    total_news = _safe_count('SELECT COUNT(*) AS total FROM `content`')
     total_posts = _safe_count('SELECT COUNT(*) AS total FROM community_post')
     total_comments = (
-        _safe_count('SELECT COUNT(*) AS total FROM news_comment')
+        _safe_count('SELECT COUNT(*) AS total FROM content_comment')
         + _safe_count('SELECT COUNT(*) AS total FROM post_comment')
     )
 
@@ -4194,9 +4194,9 @@ def get_admin_analytics_overview(start_time: str | None = None, end_time: str | 
         timeline_count = int((row or {}).get('total') or 0)
 
     pending_count = (
-        _safe_count('SELECT COUNT(*) AS total FROM news WHERE status = 3')
+        _safe_count('SELECT COUNT(*) AS total FROM `content` WHERE status = 3')
         + _safe_count('SELECT COUNT(*) AS total FROM community_post WHERE status = 3')
-        + _safe_count('SELECT COUNT(*) AS total FROM news_comment WHERE status = 3')
+        + _safe_count('SELECT COUNT(*) AS total FROM content_comment WHERE status = 3')
         + _safe_count('SELECT COUNT(*) AS total FROM post_comment WHERE status = 3')
     )
 
@@ -4225,11 +4225,11 @@ def get_admin_analytics_trends(start_time: str | None = None, end_time: str | No
     content_sql = f"""
         SELECT date, SUM(nc) AS news_count, SUM(pc) AS post_count, SUM(cc) AS comment_count
         FROM (
-            SELECT DATE(created_at) AS date, 1 AS nc, 0 AS pc, 0 AS cc FROM news {news_where}
+            SELECT DATE(created_at) AS date, 1 AS nc, 0 AS pc, 0 AS cc FROM `content` {news_where}
             UNION ALL
             SELECT DATE(created_at), 0, 1, 0 FROM community_post {post_where}
             UNION ALL
-            SELECT DATE(created_at), 0, 0, 1 FROM news_comment {nc_where}
+            SELECT DATE(created_at), 0, 0, 1 FROM content_comment {nc_where}
             UNION ALL
             SELECT DATE(created_at), 0, 0, 1 FROM post_comment {pc_where}
         ) t
@@ -4308,8 +4308,8 @@ def get_admin_analytics_top_content(
         news_sql = f"""
             SELECT n.id, n.title, COALESCE(n.source, '') AS source, n.view_count, n.comment_count,
                    COALESCE(t.topic_name, '') AS topic_name, n.publish_time
-            FROM news n
-            LEFT JOIN news_topic t ON t.id = n.topic_id
+            FROM `content` n
+            LEFT JOIN content_topic t ON t.id = n.topic_id
             {news_where}
             ORDER BY n.view_count DESC, n.comment_count DESC
             LIMIT %s
@@ -4386,10 +4386,10 @@ def get_admin_analytics_ai_risk(start_time: str | None = None, end_time: str | N
 
 
 def get_admin_analytics_review_summary(start_time: str | None = None, end_time: str | None = None) -> Dict[str, Any]:
-    pending_news = _safe_count('SELECT COUNT(*) AS total FROM news WHERE status = 3')
+    pending_news = _safe_count('SELECT COUNT(*) AS total FROM `content` WHERE status = 3')
     pending_posts = _safe_count('SELECT COUNT(*) AS total FROM community_post WHERE status = 3')
     pending_comments = (
-        _safe_count('SELECT COUNT(*) AS total FROM news_comment WHERE status = 3')
+        _safe_count('SELECT COUNT(*) AS total FROM content_comment WHERE status = 3')
         + _safe_count('SELECT COUNT(*) AS total FROM post_comment WHERE status = 3')
     )
 
@@ -4458,8 +4458,8 @@ def get_admin_analytics_content_overview(
             SELECT 'news' AS content_type, n.id, n.title, COALESCE(n.source, '') AS creator_or_source,
                    n.status, '' AS risk_level, COALESCE(c.name, '') AS related_info,
                    n.updated_at, 'news' AS target_tab
-            FROM news n
-            LEFT JOIN news_category c ON c.id = n.category_id
+            FROM `content` n
+            LEFT JOIN content_category c ON c.id = n.category_id
             {full_where}
         """
         parts.append(('news', sql, news_params + extra_params))
@@ -4486,7 +4486,7 @@ def get_admin_analytics_content_overview(
                    p.updated_at, 'posts' AS target_tab
             FROM community_post p
             LEFT JOIN user u ON u.id = p.user_id
-            LEFT JOIN news_topic t ON t.id = p.topic_id
+            LEFT JOIN content_topic t ON t.id = p.topic_id
             {full_where}
         """
         parts.append(('post', sql, post_params + extra_params))
@@ -4508,7 +4508,7 @@ def get_admin_analytics_content_overview(
             if not full_where.strip() or full_where.strip() == 'WHERE':
                 full_where = ''
             target_title = f"COALESCE(n.title, '')" if label == 'news' else "COALESCE(p2.title, '')"
-            join_clause = "LEFT JOIN news n ON n.id = c.news_id" if label == 'news' else "LEFT JOIN community_post p2 ON p2.id = c.post_id"
+            join_clause = "LEFT JOIN `content` n ON n.id = c.content_id" if label == 'news' else "LEFT JOIN community_post p2 ON p2.id = c.post_id"
             sql = f"""
                 SELECT 'comment' AS content_type, c.id,
                        CONCAT(LEFT(COALESCE(c.content,''), 80), IF(LENGTH(c.content)>80,'...','')) AS title,
@@ -4544,7 +4544,7 @@ def get_admin_analytics_content_overview(
                    '' AS risk_level, COALESCE(t.topic_name, '') AS related_info,
                    e.updated_at, 'timelines' AS target_tab
             FROM event_timeline e
-            LEFT JOIN news_topic t ON t.id = e.topic_id
+            LEFT JOIN content_topic t ON t.id = e.topic_id
             {full_where}
         """
         parts.append(('timeline', sql, tl_params + extra_params))
@@ -4569,8 +4569,8 @@ def get_admin_analytics_content_overview(
                    '' AS creator_or_source, t.status, '' AS risk_level,
                    CONCAT('News: ', COALESCE(nc.news_count, 0)) AS related_info,
                    t.updated_at, 'hotTopics' AS target_tab
-            FROM news_topic t
-            LEFT JOIN (SELECT topic_id, COUNT(*) AS news_count FROM news GROUP BY topic_id) nc ON nc.topic_id = t.id
+            FROM content_topic t
+            LEFT JOIN (SELECT topic_id, COUNT(*) AS news_count FROM `content` GROUP BY topic_id) nc ON nc.topic_id = t.id
             {full_where}
         """
         parts.append(('topic', sql, tp_params + extra_params))

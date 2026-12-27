@@ -210,7 +210,7 @@ def get_user_reading_records(user_id: int, days: int = 30, limit: int = 200) -> 
             SELECT
                 bh.id AS history_id,
                 bh.user_id,
-                bh.news_id,
+                bh.content_id,
                 bh.target_type,
                 bh.target_id,
                 bh.browse_time,
@@ -233,10 +233,10 @@ def get_user_reading_records(user_id: int, days: int = 30, limit: int = 200) -> 
                 COALESCE(nt.topic_name, '') AS topic_name,
                 COALESCE(nt.summary, '') AS topic_summary
             FROM browse_history bh
-            LEFT JOIN news n ON (bh.target_type = 'news' OR bh.target_type IS NULL OR bh.target_type = '') AND n.id = bh.news_id
+            LEFT JOIN `content` n ON (bh.target_type = 'news' OR bh.target_type IS NULL OR bh.target_type = '') AND n.id = bh.content_id
             LEFT JOIN community_post cp ON bh.target_type = 'post' AND cp.id = bh.target_id
-            LEFT JOIN news_category nc ON nc.id = n.category_id
-            LEFT JOIN news_topic nt ON nt.id = COALESCE(n.topic_id, cp.topic_id)
+            LEFT JOIN content_category nc ON nc.id = n.category_id
+            LEFT JOIN content_topic nt ON nt.id = COALESCE(n.topic_id, cp.topic_id)
             WHERE bh.user_id = %s
               AND bh.browse_time >= DATE_SUB(NOW(), INTERVAL %s DAY)
             ORDER BY bh.browse_time DESC, bh.id DESC
@@ -260,7 +260,7 @@ def get_user_reading_records(user_id: int, days: int = 30, limit: int = 200) -> 
         item = {
             "history_id": int(row.get("history_id") or 0),
             "user_id": int(row.get("user_id") or 0),
-            "news_id": int(row.get("news_id") or 0),
+            "news_id": int(row.get("content_id") or 0),
             "target_type": target_type,
             "target_id": int(row.get("target_id") or 0),
             "title": normalize_text(row.get("title")),
@@ -339,7 +339,7 @@ def get_reading_trajectory(user_id: int, days: int = 30, limit: int = 200) -> di
         category_name = normalize_text(record.get("category_name")) or "未分类"
         category_key = (category_id, category_name)
         category_counter[category_key] += 1
-        category_news_map.setdefault(category_key, set()).add((record.get("news_id"), normalize_text(record.get("title"))))
+        category_news_map.setdefault(category_key, set()).add((record.get("content_id"), normalize_text(record.get("title"))))
 
         category_node_id = f"category_{category_id}" if category_id not in (None, "", 0) else "category_unknown"
         if category_node_id not in category_nodes:
@@ -361,7 +361,7 @@ def get_reading_trajectory(user_id: int, days: int = 30, limit: int = 200) -> di
             else f"topic_virtual_{_safe_topic_slug(topic_name)}"
         )
         topic_counter[(topic_id, topic_name)] += 1
-        topic_news_map.setdefault(topic_node_id, set()).add(int(record.get("news_id") or 0))
+        topic_news_map.setdefault(topic_node_id, set()).add(int(record.get("content_id") or 0))
         if topic_node_id not in topic_nodes:
             topic_nodes[topic_node_id] = ReadingTrajectoryNode(
                 id=topic_node_id,
@@ -373,7 +373,7 @@ def get_reading_trajectory(user_id: int, days: int = 30, limit: int = 200) -> di
         topic_nodes[topic_node_id].read_count += 1
         topic_nodes[topic_node_id].value += 1
 
-        news_id = int(record.get("news_id") or 0)
+        news_id = int(record.get("content_id") or 0)
         news_node_id = f"news_{news_id}"
         news_counter[news_id] += 1
         if news_node_id not in news_nodes:
@@ -417,7 +417,7 @@ def get_reading_trajectory(user_id: int, days: int = 30, limit: int = 200) -> di
 
     summary = ReadingTrajectorySummary(
         total_reads=len(records),
-        unique_news_count=len({int(record.get("news_id") or 0) for record in records if record.get("news_id")}),
+        unique_news_count=len({int(record.get("content_id") or 0) for record in records if record.get("content_id")}),
         category_count=len(category_counter),
         topic_count=len(topic_counter),
         top_category=max(category_counter.items(), key=lambda item: (item[1], str(item[0][1])))[0][1]
@@ -544,7 +544,7 @@ def get_reading_timeline(user_id: int, days: int = 30, group_by: str = "day") ->
 
             day_news_items.append(
                 ReadingTimelineNewsItem(
-                    news_id=int(record.get("news_id") or 0),
+                    news_id=int(record.get("content_id") or 0),
                     title=normalize_text(record.get("title")),
                     category_name=category_name,
                     topic_name=topic_name,
@@ -740,10 +740,10 @@ def _db_profile_overview(current_user: Optional[Any] = None) -> ProfileOverview 
     # 新闻：按 news_id 去重，兼容旧数据（target_type 为空或 NULL 视为 news）
     news_browse_row = execute_one(
         """
-        SELECT COUNT(DISTINCT news_id) AS total
+        SELECT COUNT(DISTINCT content_id) AS total
         FROM browse_history
         WHERE user_id = %s
-          AND news_id > 0
+          AND content_id > 0
           AND (target_type = 'news' OR target_type IS NULL OR target_type = '')
         """,
         [user_id],
@@ -770,7 +770,7 @@ def _db_profile_overview(current_user: Optional[Any] = None) -> ProfileOverview 
         """
         SELECT COUNT(*) AS total
         FROM favorite f
-        INNER JOIN news n ON n.id = f.target_id AND n.status = 1
+        INNER JOIN `content` n ON n.id = f.target_id AND n.status = 1
         WHERE f.user_id = %s AND f.target_type = 'news'
         """,
         [user_id],
@@ -793,7 +793,7 @@ def _db_profile_overview(current_user: Optional[Any] = None) -> ProfileOverview 
     news_comment_row = execute_one(
         """
         SELECT COUNT(*) AS total
-        FROM news_comment
+        FROM content_comment
         WHERE user_id = %s AND status <> 4
         """,
         [user_id],
@@ -878,7 +878,7 @@ def _mock_browse_history(
     news_map = {news["id"]: news for news in MOCK_NEWS}
     history_items = []
     for record in user_history:
-        news = news_map.get(record["news_id"])
+        news = news_map.get(record["content_id"])
         if news:
             history_items.append(
                 BrowseHistoryItem(
@@ -905,20 +905,20 @@ def _db_browse_history(
     rows = execute_query(
         """
         SELECT
-            bh.news_id,
+            bh.content_id,
             n.title,
             COALESCE(nc.name, '未分类') AS category_name,
             bh.browse_time
         FROM (
-            SELECT news_id, MAX(browse_time) AS browse_time
+            SELECT content_id, MAX(browse_time) AS browse_time
             FROM browse_history
             WHERE user_id = %s
-              AND news_id > 0
+              AND content_id > 0
               AND (target_type = 'news' OR target_type IS NULL OR target_type = '')
-            GROUP BY news_id
+            GROUP BY content_id
         ) bh
-        LEFT JOIN news n ON n.id = bh.news_id
-        LEFT JOIN news_category nc ON nc.id = n.category_id
+        LEFT JOIN `content` n ON n.id = bh.content_id
+        LEFT JOIN content_category nc ON nc.id = n.category_id
         ORDER BY bh.browse_time DESC
         """,
         [user_id],
@@ -931,7 +931,7 @@ def _db_browse_history(
     for row in rows:
         history_items.append(
             BrowseHistoryItem(
-                news_id=int(row["news_id"]),
+                news_id=int(row["content_id"]),
                 title=normalize_text(row["title"]),
                 category_name=normalize_text(row["category_name"]),
                 browse_time=format_datetime(row["browse_time"]),
@@ -1027,7 +1027,7 @@ def _mock_favorites(
 
     favorite_items = []
     for record in user_favorites:
-        news = news_map.get(record["news_id"])
+        news = news_map.get(record["content_id"])
         if news:
             favorite_items.append(
                 FavoriteItem(
@@ -1102,7 +1102,7 @@ def _db_favorites(
     rows = execute_query(
         """
         SELECT
-            n.id AS news_id,
+            n.id AS content_id,
             n.title,
             n.summary,
             COALESCE(nc.name, '未分类') AS category_name,
@@ -1110,8 +1110,8 @@ def _db_favorites(
             n.publish_time,
             f.created_at AS favorited_at
         FROM favorite f
-        LEFT JOIN news n ON n.id = f.target_id
-        LEFT JOIN news_category nc ON nc.id = n.category_id
+        LEFT JOIN `content` n ON n.id = f.target_id
+        LEFT JOIN content_category nc ON nc.id = n.category_id
         WHERE f.user_id = %s
           AND f.target_type = 'news'
           AND n.status = 1
@@ -1127,8 +1127,8 @@ def _db_favorites(
     for row in rows:
         favorite_items.append(
             FavoriteItem(
-                news_id=int(row["news_id"]),
-                target_id=int(row["news_id"]),
+                news_id=int(row["content_id"]),
+                target_id=int(row["content_id"]),
                 title=normalize_text(row["title"]),
                 summary=normalize_text(row["summary"]),
                 category_name=normalize_text(row["category_name"]),
@@ -1181,7 +1181,7 @@ def _mock_comments(
 
     comment_items = []
     for record in user_comments:
-        news = news_map.get(record["news_id"])
+        news = news_map.get(record["content_id"])
         if news:
             comment_items.append(
                 CommentRecordItem(
@@ -1212,16 +1212,16 @@ def _db_comments(
         """
         SELECT
             c.id AS comment_id,
-            c.news_id,
+            c.content_id,
             n.title AS news_title,
             COALESCE(nc.name, '未分类') AS category_name,
             c.content,
             c.like_count,
             c.status,
             c.created_at AS create_time
-        FROM news_comment c
-        LEFT JOIN news n ON n.id = c.news_id
-        LEFT JOIN news_category nc ON nc.id = n.category_id
+        FROM content_comment c
+        LEFT JOIN `content` n ON n.id = c.content_id
+        LEFT JOIN content_category nc ON nc.id = n.category_id
         WHERE c.user_id = %s AND c.status <> 4
         ORDER BY c.created_at DESC, c.id DESC
         """,
@@ -1236,7 +1236,7 @@ def _db_comments(
         comment_items.append(
             CommentRecordItem(
                 comment_id=int(row["comment_id"]),
-                news_id=int(row["news_id"]),
+                news_id=int(row["content_id"]),
                 news_title=normalize_text(row["news_title"]),
                 category_name=normalize_text(row["category_name"]),
                 content=normalize_text(row["content"]),
@@ -1364,7 +1364,7 @@ def _db_ai_records(
         SELECT
             id,
             source,
-            source_news_id,
+            content_id,
             source_title,
             input_text,
             title_count,
@@ -1394,7 +1394,7 @@ def _db_ai_records(
             AIRecordItem(
                 id=int(row["id"]),
                 source=_normalize_ai_record_source(normalize_text(row.get("source"))),
-                source_news_id=row.get("source_news_id"),
+                source_news_id=row.get("content_id") or row.get("source_news_id"),
                 source_title=normalize_text(row.get("source_title")),
                 input_text=normalize_text(row["input_text"]),
                 title_count=int(row.get("title_count") or 3),
@@ -1452,7 +1452,7 @@ def get_subscriptions(current_user: Optional[Any] = None) -> SubscriptionRespons
                 nc.name,
                 nc.code,
                 CASE WHEN ucs.id IS NULL THEN 0 ELSE 1 END AS subscribed
-            FROM news_category nc
+            FROM content_category nc
             LEFT JOIN user_category_subscription ucs
               ON ucs.category_id = nc.id AND ucs.user_id = %s
             WHERE nc.status = 1
@@ -1495,7 +1495,7 @@ def update_subscriptions(
         valid_rows = execute_query(
             """
             SELECT id
-            FROM news_category
+            FROM content_category
             WHERE status = 1
             """,
         )
@@ -1573,10 +1573,10 @@ def _get_user_browse_news_ids(user_id: int) -> set[int]:
     """获取用户已浏览过的新闻 ID 集合。"""
     try:
         rows = execute_query(
-            "SELECT DISTINCT news_id FROM browse_history WHERE user_id = %s",
+            "SELECT DISTINCT content_id FROM browse_history WHERE user_id = %s",
             [user_id],
         )
-        return {int(row["news_id"]) for row in rows if row.get("news_id")}
+        return {int(row["content_id"]) for row in rows if row.get("content_id")}
     except Exception:
         return set()
 
@@ -1585,7 +1585,7 @@ def _get_topic_name(topic_id: int) -> str:
     """获取话题名称。"""
     try:
         row = execute_one(
-            "SELECT topic_name FROM news_topic WHERE id = %s LIMIT 1",
+            "SELECT topic_name FROM content_topic WHERE id = %s LIMIT 1",
             [topic_id],
         )
         return normalize_text(row.get("topic_name"), "") if row else ""
@@ -1640,7 +1640,7 @@ def _get_user_behavior_affinity(user_id: int) -> tuple[Dict[int, float], Dict[in
             """
             SELECT n.topic_id, n.category_id
             FROM browse_history bh
-            JOIN news n ON n.id = bh.news_id
+            JOIN `content` n ON n.id = bh.content_id
             WHERE bh.user_id = %s AND n.status = 1
             """,
             [user_id],
@@ -1659,7 +1659,7 @@ def _get_user_behavior_affinity(user_id: int) -> tuple[Dict[int, float], Dict[in
             """
             SELECT n.topic_id, n.category_id
             FROM user_like ul
-            JOIN news n ON n.id = ul.target_id
+            JOIN `content` n ON n.id = ul.target_id
             WHERE ul.user_id = %s AND ul.target_type = 'news' AND n.status = 1
             """,
             [user_id],
@@ -1678,7 +1678,7 @@ def _get_user_behavior_affinity(user_id: int) -> tuple[Dict[int, float], Dict[in
             """
             SELECT n.topic_id, n.category_id
             FROM favorite f
-            JOIN news n ON n.id = f.target_id
+            JOIN `content` n ON n.id = f.target_id
             WHERE f.user_id = %s AND f.target_type = 'news' AND n.status = 1
             """,
             [user_id],
@@ -1732,11 +1732,11 @@ def _db_recommendations(user_id: int, limit: int = 10) -> Dict[str, Any] | None:
                     WHEN n.category_id IN ({placeholders_category}) THEN 'category'
                     ELSE 'other'
                 END as match_type
-            FROM news n
-            LEFT JOIN news_category nc ON nc.id = n.category_id
-            LEFT JOIN news_topic nt ON nt.id = n.topic_id
+            FROM `content` n
+            LEFT JOIN content_category nc ON nc.id = n.category_id
+            LEFT JOIN content_topic nt ON nt.id = n.topic_id
             WHERE n.status = 1
-                AND n.id NOT IN (SELECT news_id FROM browse_history WHERE user_id = %s)
+                AND n.id NOT IN (SELECT content_id FROM browse_history WHERE user_id = %s)
             ORDER BY n.publish_time DESC, match_type, n.id DESC
             LIMIT %s
         """
@@ -1852,9 +1852,9 @@ def _get_hot_or_latest_recommendations(limit: int, exclude_ids: set[int] | None 
                 n.source, n.editor, n.publish_time,
                 n.view_count, n.like_count, n.comment_count, n.favorite_count,
                 n.status, n.tags, n.source_url
-            FROM news n
-            LEFT JOIN news_category nc ON nc.id = n.category_id
-            LEFT JOIN news_topic nt ON nt.id = n.topic_id
+            FROM `content` n
+            LEFT JOIN content_category nc ON nc.id = n.category_id
+            LEFT JOIN content_topic nt ON nt.id = n.topic_id
             {where_clause}
             ORDER BY n.publish_time DESC, n.id DESC
             LIMIT %s
@@ -2308,8 +2308,8 @@ def get_weekly_report(current_user: Optional[Any] = None, force_refresh: bool = 
 
     # 浏览内容数（去重）
     news_browse = execute_one(
-        """SELECT COUNT(DISTINCT news_id) AS cnt FROM browse_history
-           WHERE user_id=%s AND news_id>0 AND browse_time>=%s
+        """SELECT COUNT(DISTINCT content_id) AS cnt FROM browse_history
+           WHERE user_id=%s AND content_id>0 AND browse_time>=%s
              AND (target_type='news' OR target_type IS NULL OR target_type='')""",
         [user_id, start_date_str],
     )
@@ -2322,7 +2322,7 @@ def get_weekly_report(current_user: Optional[Any] = None, force_refresh: bool = 
 
     # 收藏数（有效目标）
     fav_news = execute_one(
-        """SELECT COUNT(*) AS cnt FROM favorite f INNER JOIN news n ON n.id=f.target_id AND n.status=1
+        """SELECT COUNT(*) AS cnt FROM favorite f INNER JOIN `content` n ON n.id=f.target_id AND n.status=1
            WHERE f.user_id=%s AND f.target_type='news' AND f.created_at>=%s AND f.created_at<%s""",
         [user_id, start_date_str, end_exclusive],
     )
@@ -2335,7 +2335,7 @@ def get_weekly_report(current_user: Optional[Any] = None, force_refresh: bool = 
 
     # 评论数
     nc = execute_one(
-        "SELECT COUNT(*) AS cnt FROM news_comment WHERE user_id=%s AND status<>4 AND created_at>=%s AND created_at<%s",
+        "SELECT COUNT(*) AS cnt FROM content_comment WHERE user_id=%s AND status<>4 AND created_at>=%s AND created_at<%s",
         [user_id, start_date_str, end_exclusive],
     )
     pc = execute_one(
@@ -2440,11 +2440,11 @@ def get_weekly_report(current_user: Optional[Any] = None, force_refresh: bool = 
     # ---- 主题排行 ----
     topic_rows = execute_query(
         """
-        SELECT COALESCE(nc.name, '未分类') AS name, COUNT(DISTINCT bh.news_id) AS cnt
+        SELECT COALESCE(nc.name, '未分类') AS name, COUNT(DISTINCT bh.content_id) AS cnt
         FROM browse_history bh
-        LEFT JOIN news n ON n.id=bh.news_id
-        LEFT JOIN news_category nc ON nc.id=n.category_id
-        WHERE bh.user_id=%s AND bh.news_id>0 AND bh.browse_time>=%s AND bh.browse_time<%s
+        LEFT JOIN `content` n ON n.id=bh.content_id
+        LEFT JOIN content_category nc ON nc.id=n.category_id
+        WHERE bh.user_id=%s AND bh.content_id>0 AND bh.browse_time>=%s AND bh.browse_time<%s
           AND (bh.target_type='news' OR bh.target_type IS NULL OR bh.target_type='')
         GROUP BY nc.id, nc.name ORDER BY cnt DESC LIMIT 10
         """,

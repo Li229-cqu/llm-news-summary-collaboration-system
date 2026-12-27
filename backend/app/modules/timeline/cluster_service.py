@@ -224,8 +224,8 @@ def _fetch_news(days: int, max_news: int) -> list[dict[str, Any]]:
             n.publish_time, n.category_id,
             COALESCE(nc.name, '') AS category_name,
             n.view_count, n.like_count, n.comment_count, n.favorite_count
-        FROM news n
-        LEFT JOIN news_category nc ON nc.id = n.category_id
+        FROM `content` n
+        LEFT JOIN content_category nc ON nc.id = n.category_id
         WHERE n.status = 1
           AND n.title IS NOT NULL
           AND n.title != ''
@@ -1814,7 +1814,9 @@ def _sanitize_confirmed_event_points(value: Any, allowed_news_ids: set[int]) -> 
         ]
         representative_news_id = 0
         try:
-            representative_news_id = int(raw.get("representative_news_id") or raw.get("source_news_id") or 0)
+            representative_news_id = int(
+                raw.get("representative_news_id") or raw.get("content_id") or raw.get("source_news_id") or 0
+            )
         except Exception:
             representative_news_id = 0
         if representative_news_id not in allowed_news_ids:
@@ -1844,7 +1846,7 @@ def _fetch_existing_news_rows(news_ids: list[int]) -> dict[int, dict[str, Any]]:
         batch = news_ids[i:i + 200]
         placeholders = ",".join(["%s"] * len(batch))
         rows = execute_query(
-            f"SELECT id, title, source, publish_time FROM news WHERE id IN ({placeholders})",
+            f"SELECT id, title, source, publish_time FROM `content` WHERE id IN ({placeholders})",
             batch,
         )
         for row in rows or []:
@@ -1926,19 +1928,19 @@ def _write_confirmed_topics(
 
     try:
         cursor = conn.cursor()
-        cursor.execute("SELECT id FROM news_topic WHERE source_type = 'auto' AND status = 1")
+        cursor.execute("SELECT id FROM content_topic WHERE source_type = 'auto' AND status = 1")
         old_auto_ids = [int(r["id"]) for r in cursor.fetchall()]
 
         if old_auto_ids:
             placeholders = ",".join(["%s"] * len(old_auto_ids))
-            cursor.execute(f"UPDATE news SET topic_id = NULL WHERE topic_id IN ({placeholders})", old_auto_ids)
+            cursor.execute(f"UPDATE `content` SET topic_id = NULL WHERE topic_id IN ({placeholders})", old_auto_ids)
             cursor.execute(f"DELETE FROM event_timeline WHERE topic_id IN ({placeholders})", old_auto_ids)
-            cursor.execute(f"UPDATE news_topic SET status = 0 WHERE id IN ({placeholders})", old_auto_ids)
+            cursor.execute(f"UPDATE content_topic SET status = 0 WHERE id IN ({placeholders})", old_auto_ids)
 
         for r in confirmed_topics:
             kw_json = json_mod.dumps(r.get("keywords", []), ensure_ascii=False)
             cursor.execute(
-                "INSERT INTO news_topic (topic_name, keyword_list, heat_score, summary, status, source_type, auto_generated_at) VALUES (%s, %s, %s, %s, 1, 'auto', %s)",
+                "INSERT INTO content_topic (topic_name, keyword_list, heat_score, summary, status, source_type, auto_generated_at) VALUES (%s, %s, %s, %s, 1, 'auto', %s)",
                 [r["topic_name"], kw_json, int(r.get("heat_score") or 0), r.get("summary", ""), now_str],
             )
             inserted_topic_ids[r["topic_name"]] = int(cursor.lastrowid)
@@ -1953,12 +1955,12 @@ def _write_confirmed_topics(
                 if old_auto_ids:
                     old_ph = ",".join(["%s"] * len(old_auto_ids))
                     cursor.execute(
-                        f"UPDATE news SET topic_id = %s WHERE id IN ({batch_ph}) AND (topic_id IS NULL OR topic_id IN ({old_ph}))",
+                        f"UPDATE `content` SET topic_id = %s WHERE id IN ({batch_ph}) AND (topic_id IS NULL OR topic_id IN ({old_ph}))",
                         [tid] + batch + old_auto_ids,
                     )
                 else:
                     cursor.execute(
-                        f"UPDATE news SET topic_id = %s WHERE id IN ({batch_ph}) AND topic_id IS NULL",
+                        f"UPDATE `content` SET topic_id = %s WHERE id IN ({batch_ph}) AND topic_id IS NULL",
                         [tid] + batch,
                     )
                 updated_news_count += cursor.rowcount
@@ -2010,12 +2012,12 @@ def _write_confirmed_topics(
             cursor.execute("DELETE FROM event_timeline WHERE topic_id = %s", [tid])
             if metadata_json_supported:
                 cursor.execute(
-                    "INSERT INTO event_timeline (topic_id, timeline_json, source_news_ids, metadata_json, generate_status, generated_at, updated_at) VALUES (%s, %s, %s, %s, 'auto', %s, %s)",
+                    "INSERT INTO event_timeline (topic_id, timeline_json, source_content_ids, metadata_json, generate_status, generated_at, updated_at) VALUES (%s, %s, %s, %s, 'auto', %s, %s)",
                     [tid, tl_json, src_json, metadata_json, now_str, now_str],
                 )
             else:
                 cursor.execute(
-                    "INSERT INTO event_timeline (topic_id, timeline_json, source_news_ids, generate_status, generated_at, updated_at) VALUES (%s, %s, %s, 'auto', %s, %s)",
+                    "INSERT INTO event_timeline (topic_id, timeline_json, source_content_ids, generate_status, generated_at, updated_at) VALUES (%s, %s, %s, 'auto', %s, %s)",
                     [tid, tl_json, src_json, now_str, now_str],
                 )
             written_timeline_count += 1
@@ -2069,7 +2071,7 @@ def apply_auto_cluster_write(
 
     # 检查 source_type 字段
     try:
-        cols = execute_query("SHOW COLUMNS FROM news_topic LIKE 'source_type'")
+        cols = execute_query("SHOW COLUMNS FROM content_topic LIKE 'source_type'")
         if not cols:
             return {"success": False, "reason": "missing_source_type", "message": "news_topic 缺少 source_type 字段，请先执行 migration 029"}
     except Exception:
@@ -2144,22 +2146,22 @@ def apply_auto_cluster_write(
     try:
         cursor = conn.cursor()
         # 先查询旧 auto 话题
-        cursor.execute("SELECT id FROM news_topic WHERE source_type = 'auto' AND status = 1")
+        cursor.execute("SELECT id FROM content_topic WHERE source_type = 'auto' AND status = 1")
         old_auto_ids = [int(r["id"]) for r in cursor.fetchall()]
 
         # 1. 清理旧 auto
         if old_auto_ids:
             placeholders = ",".join(["%s"] * len(old_auto_ids))
-            cursor.execute(f"UPDATE news SET topic_id = NULL WHERE topic_id IN ({placeholders})", old_auto_ids)
+            cursor.execute(f"UPDATE `content` SET topic_id = NULL WHERE topic_id IN ({placeholders})", old_auto_ids)
             cursor.execute(f"DELETE FROM event_timeline WHERE topic_id IN ({placeholders})", old_auto_ids)
-            cursor.execute(f"UPDATE news_topic SET status = 0 WHERE id IN ({placeholders})", old_auto_ids)
+            cursor.execute(f"UPDATE content_topic SET status = 0 WHERE id IN ({placeholders})", old_auto_ids)
             logger.info("清理旧 auto 话题: %d 个", len(old_auto_ids))
 
         # 2. 插入新 auto 话题
         for r in recommended:
             kw_json = json_mod.dumps(r.get("keywords", []), ensure_ascii=False)
             cursor.execute(
-                "INSERT INTO news_topic (topic_name, keyword_list, heat_score, summary, status, source_type, auto_generated_at) VALUES (%s, %s, %s, %s, 1, 'auto', %s)",
+                "INSERT INTO content_topic (topic_name, keyword_list, heat_score, summary, status, source_type, auto_generated_at) VALUES (%s, %s, %s, %s, 1, 'auto', %s)",
                 [r["topic_name"], kw_json, int(r["heat_score"]), r.get("summary", ""), now_str],
             )
             inserted_topic_ids[r["topic_name"]] = int(cursor.lastrowid)
@@ -2176,12 +2178,12 @@ def apply_auto_cluster_write(
                 if old_auto_ids:
                     old_ph = ",".join(["%s"] * len(old_auto_ids))
                     cursor.execute(
-                        f"UPDATE news SET topic_id = %s WHERE id IN ({batch_ph}) AND (topic_id IS NULL OR topic_id IN ({old_ph}))",
+                        f"UPDATE `content` SET topic_id = %s WHERE id IN ({batch_ph}) AND (topic_id IS NULL OR topic_id IN ({old_ph}))",
                         [tid] + batch + old_auto_ids,
                     )
                 else:
                     cursor.execute(
-                        f"UPDATE news SET topic_id = %s WHERE id IN ({batch_ph}) AND topic_id IS NULL",
+                        f"UPDATE `content` SET topic_id = %s WHERE id IN ({batch_ph}) AND topic_id IS NULL",
                         [tid] + batch,
                     )
                 updated_news_count += cursor.rowcount
@@ -2232,12 +2234,12 @@ def apply_auto_cluster_write(
             cursor.execute("DELETE FROM event_timeline WHERE topic_id = %s", [tid])
             if metadata_json_supported:
                 cursor.execute(
-                    "INSERT INTO event_timeline (topic_id, timeline_json, source_news_ids, metadata_json, generate_status, generated_at, updated_at) VALUES (%s, %s, %s, %s, 'auto', %s, %s)",
+                    "INSERT INTO event_timeline (topic_id, timeline_json, source_content_ids, metadata_json, generate_status, generated_at, updated_at) VALUES (%s, %s, %s, %s, 'auto', %s, %s)",
                     [tid, tl_json, src_json, metadata_json, now_str, now_str],
                 )
             else:
                 cursor.execute(
-                    "INSERT INTO event_timeline (topic_id, timeline_json, source_news_ids, generate_status, generated_at, updated_at) VALUES (%s, %s, %s, 'auto', %s, %s)",
+                    "INSERT INTO event_timeline (topic_id, timeline_json, source_content_ids, generate_status, generated_at, updated_at) VALUES (%s, %s, %s, 'auto', %s, %s)",
                     [tid, tl_json, src_json, now_str, now_str],
                 )
             written_timeline_count += 1

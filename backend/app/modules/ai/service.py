@@ -234,7 +234,7 @@ def _save_ai_record(
         execute_update(
             """
             INSERT INTO ai_generate_record (
-                user_id, source, source_news_id, source_title, input_text, title_count, summary_type,
+                user_id, source, content_id, source_title, input_text, title_count, summary_type,
                 summary_style, title_style, summary_length, candidate_titles,
                 summary_short, summary_long, summary_points, keywords,
                 news_elements, risk_level, check_result, ai_source, response_ms,
@@ -322,7 +322,7 @@ def _query_ai_records_from_db(current_user: Optional[Any] = None) -> list[dict[s
             id,
             user_id,
             source,
-            source_news_id,
+            content_id,
             source_title,
             input_text,
             title_count,
@@ -369,7 +369,8 @@ def _query_ai_records_from_db(current_user: Optional[Any] = None) -> list[dict[s
             {
                 "id": row["id"],
                 "source": _normalize_record_source(row.get("source")),
-                "source_news_id": row["source_news_id"],
+                # 统一内容模型：列已改为 content_id，对外仍沿用 source_news_id 字段名
+                "source_news_id": row.get("content_id", row.get("source_news_id")),
                 "source_title": row["source_title"],
                 "title_count": row["title_count"],
                 "risk_level": resolved_risk,
@@ -396,7 +397,7 @@ def _query_ai_record_detail_from_db(
             id,
             user_id,
             source,
-            source_news_id,
+            content_id,
             source_title,
             input_text,
             title_count,
@@ -444,7 +445,7 @@ def _query_ai_record_detail_from_db(
     return {
         "id": row["id"],
         "source": _normalize_record_source(row.get("source")),
-        "source_news_id": row["source_news_id"],
+        "source_news_id": row.get("content_id", row.get("source_news_id")),
         "source_title": row["source_title"],
         "input_text": row["input_text"],
         "params": {
@@ -495,7 +496,7 @@ def get_ai_records(current_user: Optional[Any] = None) -> list[AIGenerateRecordI
             AIGenerateRecordItem(
                 id=row["id"],
                 source=_normalize_record_source(row.get("source")),
-                source_news_id=row["source_news_id"],
+                source_news_id=row.get("content_id", row.get("source_news_id")),
                 source_title=row["source_title"],
                 title_count=row["title_count"],
                 risk_level=_normalize_risk_level(row.get("risk_level")),

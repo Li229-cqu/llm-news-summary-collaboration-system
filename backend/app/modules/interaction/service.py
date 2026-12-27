@@ -126,7 +126,7 @@ def _comment_row_to_item_payload(
 
     return {
         "id": comment_id,
-        "news_id": int(row.get("news_id") or 0),
+        "news_id": int(row.get("content_id") or 0),
         "user_id": int(row.get("user_id") or 0),
         "username": normalize_text(row.get("username")),
         "nickname": normalize_text(row.get("nickname")),
@@ -212,7 +212,7 @@ def get_news_by_id(news_id: int) -> Dict[str, Any]:
 
     try:
         row = execute_one(
-            "SELECT id, like_count, favorite_count, comment_count FROM news WHERE id = %s AND status = 1 LIMIT 1",
+            "SELECT id, like_count, favorite_count, comment_count FROM `content` WHERE id = %s AND status = 1 LIMIT 1",
             [news_id],
         )
         if row is not None:
@@ -232,8 +232,8 @@ def get_comment_by_id(comment_id: int) -> Dict[str, Any]:
     try:
         row = execute_one(
             """
-            SELECT id, news_id, user_id, parent_id, content, media_json, like_count, status
-            FROM news_comment
+            SELECT id, content_id, user_id, parent_id, content, media_json, like_count, status
+            FROM content_comment
             WHERE id = %s AND status <> 4
             LIMIT 1
             """,
@@ -257,12 +257,12 @@ def get_next_comment_id() -> int:
 
 
 def _has_news_relation(relations: List[Dict[str, int]], user_id: int, news_id: int) -> bool:
-    return any(item["user_id"] == user_id and item["news_id"] == news_id for item in relations)
+    return any(item["user_id"] == user_id and item["content_id"] == news_id for item in relations)
 
 
 def _remove_news_relation(relations: List[Dict[str, int]], user_id: int, news_id: int) -> bool:
     for index, item in enumerate(relations):
-        if item["user_id"] == user_id and item["news_id"] == news_id:
+        if item["user_id"] == user_id and item["content_id"] == news_id:
             relations.pop(index)
             return True
     return False
@@ -311,7 +311,7 @@ def _db_favorite_exists(user_id: int, news_id: int, connection=None) -> bool:
 
 
 def _db_news_row(news_id: int, connection=None) -> dict[str, Any] | None:
-    sql = "SELECT id, like_count, favorite_count, comment_count FROM news WHERE id = %s AND status = 1 LIMIT 1"
+    sql = "SELECT id, like_count, favorite_count, comment_count FROM `content` WHERE id = %s AND status = 1 LIMIT 1"
     if connection is None:
         return execute_one(sql, [news_id])
     with connection.cursor() as cursor:
@@ -322,8 +322,8 @@ def _db_news_row(news_id: int, connection=None) -> dict[str, Any] | None:
 
 def _db_comment_row(comment_id: int, connection=None) -> dict[str, Any] | None:
     sql = """
-        SELECT id, news_id, user_id, parent_id, content, media_json, like_count, status
-        FROM news_comment
+        SELECT id, content_id, user_id, parent_id, content, media_json, like_count, status
+        FROM content_comment
         WHERE id = %s AND status <> 4
         LIMIT 1
     """
@@ -340,7 +340,7 @@ def _db_liked_comment_ids(user_id: int) -> set[int]:
         """
         SELECT target_id
         FROM user_like
-        WHERE user_id = %s AND target_type = 'news_comment'
+        WHERE user_id = %s AND target_type = 'content_comment'
         """,
         [user_id],
     )
@@ -355,7 +355,7 @@ def _db_news_comment_has_media_json() -> bool:
             SELECT COUNT(*) AS cnt
             FROM information_schema.columns
             WHERE table_schema = DATABASE()
-              AND table_name = 'news_comment'
+              AND table_name = 'content_comment'
               AND column_name = 'media_json'
             """,
         )
@@ -369,7 +369,7 @@ def _db_comment_rows(news_id: int) -> list[dict[str, Any]]:
     sql = f"""
         SELECT
             c.id,
-            c.news_id,
+            c.content_id,
             c.user_id,
             COALESCE(u.username, '') AS username,
             COALESCE(u.nickname, '') AS nickname,
@@ -384,11 +384,11 @@ def _db_comment_rows(news_id: int) -> list[dict[str, Any]]:
             COALESCE(ru.username, '') AS reply_to_username,
             COALESCE(ru.nickname, '') AS reply_to_nickname,
             COALESCE(parent_c.content, '') AS reply_to_content
-        FROM news_comment c
+        FROM content_comment c
         LEFT JOIN user u ON u.id = c.user_id
-        LEFT JOIN news_comment parent_c ON parent_c.id = c.parent_id
+        LEFT JOIN content_comment parent_c ON parent_c.id = c.parent_id
         LEFT JOIN user ru ON ru.id = parent_c.user_id
-        WHERE c.news_id = %s AND c.status IN (1, 2, 4)
+        WHERE c.content_id = %s AND c.status IN (1, 2, 4)
         ORDER BY c.created_at ASC, c.id ASC
         """
     connection = get_connection()
@@ -408,7 +408,7 @@ def _db_like_news(news_id: int, current_user: Optional[Any]) -> InteractionResul
     try:
         with connection.cursor() as cursor:
             cursor.execute(
-                "SELECT id, like_count FROM news WHERE id = %s AND status = 1 LIMIT 1",
+                "SELECT id, like_count FROM `content` WHERE id = %s AND status = 1 LIMIT 1",
                 [news_id],
             )
             news = cursor.fetchone()
@@ -444,13 +444,13 @@ def _db_like_news(news_id: int, current_user: Optional[Any]) -> InteractionResul
             )
             cursor.execute(
                 """
-                UPDATE news
+                UPDATE `content`
                 SET like_count = like_count + 1, updated_at = NOW()
                 WHERE id = %s
                 """,
                 [news_id],
             )
-            cursor.execute("SELECT like_count FROM news WHERE id = %s LIMIT 1", [news_id])
+            cursor.execute("SELECT like_count FROM `content` WHERE id = %s LIMIT 1", [news_id])
             updated = cursor.fetchone()
         connection.commit()
         return InteractionResult(
@@ -475,7 +475,7 @@ def _db_unlike_news(news_id: int, current_user: Optional[Any]) -> InteractionRes
     try:
         with connection.cursor() as cursor:
             cursor.execute(
-                "SELECT id, like_count FROM news WHERE id = %s AND status = 1 LIMIT 1",
+                "SELECT id, like_count FROM `content` WHERE id = %s AND status = 1 LIMIT 1",
                 [news_id],
             )
             news = cursor.fetchone()
@@ -511,13 +511,13 @@ def _db_unlike_news(news_id: int, current_user: Optional[Any]) -> InteractionRes
             )
             cursor.execute(
                 """
-                UPDATE news
+                UPDATE `content`
                 SET like_count = GREATEST(like_count - 1, 0), updated_at = NOW()
                 WHERE id = %s
                 """,
                 [news_id],
             )
-            cursor.execute("SELECT like_count FROM news WHERE id = %s LIMIT 1", [news_id])
+            cursor.execute("SELECT like_count FROM `content` WHERE id = %s LIMIT 1", [news_id])
             updated = cursor.fetchone()
         connection.commit()
         return InteractionResult(
@@ -542,7 +542,7 @@ def _db_favorite_news(news_id: int, current_user: Optional[Any]) -> InteractionR
     try:
         with connection.cursor() as cursor:
             cursor.execute(
-                "SELECT id, favorite_count FROM news WHERE id = %s AND status = 1 LIMIT 1",
+                "SELECT id, favorite_count FROM `content` WHERE id = %s AND status = 1 LIMIT 1",
                 [news_id],
             )
             news = cursor.fetchone()
@@ -578,13 +578,13 @@ def _db_favorite_news(news_id: int, current_user: Optional[Any]) -> InteractionR
             )
             cursor.execute(
                 """
-                UPDATE news
+                UPDATE `content`
                 SET favorite_count = favorite_count + 1, updated_at = NOW()
                 WHERE id = %s
                 """,
                 [news_id],
             )
-            cursor.execute("SELECT favorite_count FROM news WHERE id = %s LIMIT 1", [news_id])
+            cursor.execute("SELECT favorite_count FROM `content` WHERE id = %s LIMIT 1", [news_id])
             updated = cursor.fetchone()
         connection.commit()
         return InteractionResult(
@@ -609,7 +609,7 @@ def _db_unfavorite_news(news_id: int, current_user: Optional[Any]) -> Interactio
     try:
         with connection.cursor() as cursor:
             cursor.execute(
-                "SELECT id, favorite_count FROM news WHERE id = %s AND status = 1 LIMIT 1",
+                "SELECT id, favorite_count FROM `content` WHERE id = %s AND status = 1 LIMIT 1",
                 [news_id],
             )
             news = cursor.fetchone()
@@ -645,13 +645,13 @@ def _db_unfavorite_news(news_id: int, current_user: Optional[Any]) -> Interactio
             )
             cursor.execute(
                 """
-                UPDATE news
+                UPDATE `content`
                 SET favorite_count = GREATEST(favorite_count - 1, 0), updated_at = NOW()
                 WHERE id = %s
                 """,
                 [news_id],
             )
-            cursor.execute("SELECT favorite_count FROM news WHERE id = %s LIMIT 1", [news_id])
+            cursor.execute("SELECT favorite_count FROM `content` WHERE id = %s LIMIT 1", [news_id])
             updated = cursor.fetchone()
         connection.commit()
         return InteractionResult(
@@ -704,7 +704,7 @@ def _db_create_news_comment(
     try:
         with connection.cursor() as cursor:
             cursor.execute(
-                "SELECT id FROM news WHERE id = %s AND status = 1 LIMIT 1",
+                "SELECT id FROM `content` WHERE id = %s AND status = 1 LIMIT 1",
                 [news_id],
             )
             news = cursor.fetchone()
@@ -714,7 +714,7 @@ def _db_create_news_comment(
             if has_media_json:
                 cursor.execute(
                     """
-                    INSERT INTO news_comment (news_id, user_id, parent_id, content, media_json, like_count, status, created_at, updated_at)
+                    INSERT INTO content_comment (content_id, user_id, parent_id, content, media_json, like_count, status, created_at, updated_at)
                     VALUES (%s, %s, NULL, %s, %s, 0, 1, %s, %s)
                     """,
                     [news_id, user_id, content, media_json_value, create_time, create_time],
@@ -722,7 +722,7 @@ def _db_create_news_comment(
             else:
                 cursor.execute(
                     """
-                    INSERT INTO news_comment (news_id, user_id, parent_id, content, like_count, status, created_at, updated_at)
+                    INSERT INTO content_comment (content_id, user_id, parent_id, content, like_count, status, created_at, updated_at)
                     VALUES (%s, %s, NULL, %s, 0, 1, %s, %s)
                     """,
                     [news_id, user_id, content, create_time, create_time],
@@ -730,7 +730,7 @@ def _db_create_news_comment(
             comment_id = int(cursor.lastrowid)
             cursor.execute(
                 """
-                UPDATE news
+                UPDATE `content`
                 SET comment_count = comment_count + 1, updated_at = NOW()
                 WHERE id = %s
                 """,
@@ -781,11 +781,11 @@ def _db_reply_comment(
             if has_media_json:
                 cursor.execute(
                     """
-                    INSERT INTO news_comment (news_id, user_id, parent_id, content, media_json, like_count, status, created_at, updated_at)
+                    INSERT INTO content_comment (content_id, user_id, parent_id, content, media_json, like_count, status, created_at, updated_at)
                     VALUES (%s, %s, %s, %s, %s, 0, 1, %s, %s)
                     """,
                     [
-                        int(parent_comment["news_id"]),
+                        int(parent_comment["content_id"]),
                         user_id,
                         comment_id,
                         content,
@@ -797,11 +797,11 @@ def _db_reply_comment(
             else:
                 cursor.execute(
                     """
-                    INSERT INTO news_comment (news_id, user_id, parent_id, content, like_count, status, created_at, updated_at)
+                    INSERT INTO content_comment (content_id, user_id, parent_id, content, like_count, status, created_at, updated_at)
                     VALUES (%s, %s, %s, %s, 0, 1, %s, %s)
                     """,
                     [
-                        int(parent_comment["news_id"]),
+                        int(parent_comment["content_id"]),
                         user_id,
                         comment_id,
                         content,
@@ -812,16 +812,16 @@ def _db_reply_comment(
             reply_id = int(cursor.lastrowid)
             cursor.execute(
                 """
-                UPDATE news
+                UPDATE `content`
                 SET comment_count = comment_count + 1, updated_at = NOW()
                 WHERE id = %s
                 """,
-                [int(parent_comment["news_id"])],
+                [int(parent_comment["content_id"])],
             )
         connection.commit()
         return CommentItem(
             id=reply_id,
-            news_id=int(parent_comment["news_id"]),
+            news_id=int(parent_comment["content_id"]),
             user_id=int(user_id or 0),
             username=_get_current_user_value(user, "username"),
             nickname=_get_current_user_value(user, "nickname"),
@@ -855,7 +855,7 @@ def _db_like_comment(comment_id: int, current_user: Optional[Any]) -> CommentLik
             cursor.execute(
                 """
                 SELECT id, like_count
-                FROM news_comment
+                FROM content_comment
                 WHERE id = %s AND status <> 4
                 LIMIT 1
                 """,
@@ -869,7 +869,7 @@ def _db_like_comment(comment_id: int, current_user: Optional[Any]) -> CommentLik
                 """
                 SELECT id
                 FROM user_like
-                WHERE user_id = %s AND target_id = %s AND target_type = 'news_comment'
+                WHERE user_id = %s AND target_id = %s AND target_type = 'content_comment'
                 LIMIT 1
                 """,
                 [user_id, comment_id],
@@ -885,19 +885,19 @@ def _db_like_comment(comment_id: int, current_user: Optional[Any]) -> CommentLik
             cursor.execute(
                 """
                 INSERT INTO user_like (user_id, target_id, target_type, created_at)
-                VALUES (%s, %s, 'news_comment', NOW())
+                VALUES (%s, %s, 'content_comment', NOW())
                 """,
                 [user_id, comment_id],
             )
             cursor.execute(
                 """
-                UPDATE news_comment
+                UPDATE content_comment
                 SET like_count = like_count + 1, updated_at = NOW()
                 WHERE id = %s
                 """,
                 [comment_id],
             )
-            cursor.execute("SELECT like_count FROM news_comment WHERE id = %s LIMIT 1", [comment_id])
+            cursor.execute("SELECT like_count FROM content_comment WHERE id = %s LIMIT 1", [comment_id])
             updated = cursor.fetchone()
         connection.commit()
         return CommentLikeResult(
@@ -919,8 +919,8 @@ def _db_delete_news_comment(comment_id: int, current_user: Optional[Any]) -> dic
         with connection.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT id, news_id, user_id, status
-                FROM news_comment
+                SELECT id, content_id, user_id, status
+                FROM content_comment
                 WHERE id = %s AND status <> 4
                 LIMIT 1
                 """,
@@ -935,7 +935,7 @@ def _db_delete_news_comment(comment_id: int, current_user: Optional[Any]) -> dic
 
             cursor.execute(
                 """
-                UPDATE news_comment
+                UPDATE content_comment
                 SET status = 4, updated_at = NOW()
                 WHERE id = %s
                 """,
@@ -943,19 +943,19 @@ def _db_delete_news_comment(comment_id: int, current_user: Optional[Any]) -> dic
             )
             cursor.execute(
                 """
-                UPDATE news
+                UPDATE `content`
                 SET comment_count = GREATEST(comment_count - 1, 0), updated_at = NOW()
                 WHERE id = %s
                 """,
-                [int(comment["news_id"] or 0)],
+                [int(comment["content_id"] or 0)],
             )
-            cursor.execute("SELECT comment_count FROM news WHERE id = %s LIMIT 1", [int(comment["news_id"] or 0)])
+            cursor.execute("SELECT comment_count FROM `content` WHERE id = %s LIMIT 1", [int(comment["content_id"] or 0)])
             updated = cursor.fetchone()
         connection.commit()
         return {
             "comment_id": comment_id,
             "deleted": True,
-            "news_id": int(comment["news_id"] or 0),
+            "news_id": int(comment["content_id"] or 0),
             "comment_count": int(updated["comment_count"]) if updated else 0,
         }
     except Exception:
@@ -979,7 +979,7 @@ def _mock_delete_news_comment(comment_id: int, current_user: Optional[Any]) -> d
         raise AppException(code=403, message="当前账号无权限访问该资源")
 
     comment["status"] = 4
-    news_id = int(comment.get("news_id") or 0)
+    news_id = int(comment.get("content_id") or 0)
     new_count = 0
     for news in MOCK_NEWS:
         if int(news.get("id") or 0) == news_id:
@@ -1115,7 +1115,7 @@ def _mock_get_news_comments(news_id: int, current_user: Optional[Any] = None) ->
     rows = [
         dict(comment)
         for comment in MOCK_NEWS_COMMENTS
-        if int(comment.get("news_id") or 0) == news_id and int(comment.get("status") or 0) in (1, 2, 4)
+        if int(comment.get("content_id") or 0) == news_id and int(comment.get("status") or 0) in (1, 2, 4)
     ]
     comment_map = {int(row["id"]): row for row in rows}
     for row in rows:
@@ -1187,7 +1187,7 @@ def _mock_reply_comment(
     create_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     reply = {
         "id": reply_id,
-        "news_id": int(parent_comment["news_id"]),
+        "news_id": int(parent_comment["content_id"]),
         "user_id": _get_current_user_value(user, "id"),
         "username": _get_current_user_value(user, "username"),
         "nickname": _get_current_user_value(user, "nickname"),
@@ -1201,7 +1201,7 @@ def _mock_reply_comment(
     }
     MOCK_NEWS_COMMENTS.append(reply)
     for item in MOCK_NEWS:
-        if int(item.get("id") or 0) == int(parent_comment["news_id"]):
+        if int(item.get("id") or 0) == int(parent_comment["content_id"]):
             item["comment_count"] = int(item.get("comment_count") or 0) + 1
             break
     return CommentItem(
@@ -1299,7 +1299,7 @@ def build_comment_tree(news_id: int, current_user: Optional[Any] = None) -> Comm
     visible_comments = [
         dict(comment)
         for comment in MOCK_NEWS_COMMENTS
-        if int(comment.get("news_id") or 0) == news_id and int(comment.get("status") or 0) in (1, 2, 4)
+        if int(comment.get("content_id") or 0) == news_id and int(comment.get("status") or 0) in (1, 2, 4)
     ]
     return _assemble_comment_tree(visible_comments, current_user=current_user, liked_comment_ids=None)
 

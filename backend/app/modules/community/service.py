@@ -557,7 +557,7 @@ def _db_get_posts(
             u.avatar,
             cp.title,
             cp.content,
-            cp.related_news_id,
+            cp.content_id,
             COALESCE(n.title, '') AS related_news_title,
             cp.topic_id,
             {images_expr} AS images,
@@ -572,7 +572,7 @@ def _db_get_posts(
             { 'cp.tags' if _community_post_has_tags_column() else 'NULL' } AS tags
         FROM community_post cp
         LEFT JOIN `user` u ON u.id = cp.user_id
-        LEFT JOIN news n ON n.id = cp.related_news_id
+        LEFT JOIN `content` n ON n.id = cp.content_id
         WHERE {" AND ".join(clauses)}
         ORDER BY {order_clause}
         LIMIT %s OFFSET %s
@@ -632,7 +632,7 @@ def _db_get_post(post_id: int, current_user: Optional[Any] = None) -> dict[str, 
             u.avatar,
             cp.title,
             cp.content,
-            cp.related_news_id,
+            cp.content_id,
             COALESCE(n.title, '') AS related_news_title,
             cp.topic_id,
             cp.like_count,
@@ -647,7 +647,7 @@ def _db_get_post(post_id: int, current_user: Optional[Any] = None) -> dict[str, 
             {images_expr} AS images
         FROM community_post cp
         LEFT JOIN `user` u ON u.id = cp.user_id
-        LEFT JOIN news n ON n.id = cp.related_news_id
+        LEFT JOIN `content` n ON n.id = cp.content_id
         WHERE cp.id = %s AND cp.status = 1
         LIMIT 1
         """,
@@ -1110,8 +1110,8 @@ def _mock_hot_search(limit: int = 10) -> list[dict[str, Any]]:
                 "target_type": target_type,
                 "target_id": target_id,
                 "tag": normalize_text(item.get("tag")),
-                "update_time": update_time,
-                "create_time": update_time,
+                "update_time": _format_datetime(item.get("update_time") or item.get("create_time")),
+                "create_time": _format_datetime(item.get("create_time") or item.get("update_time")),
                 "view_count": view_count,
             }
         )
@@ -1180,7 +1180,7 @@ def _insert_post_db(request: CreatePostRequest, current_user: Optional[Any]) -> 
                     cursor.execute(
                         """
                         INSERT INTO community_post (
-                            user_id, title, content, related_news_id, topic_id,
+                            user_id, title, content, content_id, topic_id,
                             like_count, comment_count, favorite_count, heat_score,
                             status, created_at, updated_at, tags, images
                         ) VALUES (%s, %s, %s, %s, %s, 0, 0, 0, 0, 1, NOW(), NOW(), %s, %s)
@@ -1199,7 +1199,7 @@ def _insert_post_db(request: CreatePostRequest, current_user: Optional[Any]) -> 
                     cursor.execute(
                         """
                         INSERT INTO community_post (
-                            user_id, title, content, related_news_id, topic_id,
+                            user_id, title, content, content_id, topic_id,
                             like_count, comment_count, favorite_count, heat_score,
                             status, created_at, updated_at, tags
                         ) VALUES (%s, %s, %s, %s, %s, 0, 0, 0, 0, 1, NOW(), NOW(), %s)
@@ -1217,7 +1217,7 @@ def _insert_post_db(request: CreatePostRequest, current_user: Optional[Any]) -> 
                 cursor.execute(
                     """
                     INSERT INTO community_post (
-                        user_id, title, content, related_news_id, topic_id,
+                        user_id, title, content, content_id, topic_id,
                         like_count, comment_count, favorite_count, heat_score,
                         status, created_at, updated_at
                     ) VALUES (%s, %s, %s, %s, %s, 0, 0, 0, 0, 1, NOW(), NOW())
@@ -1341,7 +1341,7 @@ def get_post_detail(post_id: int, current_user: Optional[Any] = None) -> Optiona
                         else:
                             execute_update(
                                 """
-                                INSERT INTO browse_history (user_id, news_id, target_type, target_id, browse_time, created_at)
+                                INSERT INTO browse_history (user_id, content_id, target_type, target_id, browse_time, created_at)
                                 VALUES (%s, %s, 'post', %s, NOW(), NOW())
                                 """,
                                 [current_user_id, 0, post_id],
@@ -2401,7 +2401,7 @@ def get_post_detail(post_id: int, current_user: Optional[Any] = None) -> Optiona
                         else:
                             execute_update(
                                 """
-                                INSERT INTO browse_history (user_id, news_id, target_type, target_id, browse_time, created_at)
+                                INSERT INTO browse_history (user_id, content_id, target_type, target_id, browse_time, created_at)
                                 VALUES (%s, %s, 'post', %s, NOW(), NOW())
                                 """,
                                 [current_user_id, 0, post_id],
@@ -2551,7 +2551,7 @@ def record_post_browse(post_id: int, current_user: Optional[Any] = None) -> dict
             else:
                 execute_update(
                     """
-                    INSERT INTO browse_history (user_id, news_id, target_type, target_id, browse_time, created_at)
+                    INSERT INTO browse_history (user_id, content_id, target_type, target_id, browse_time, created_at)
                     VALUES (%s, 0, 'post', %s, NOW(), NOW())
                     """,
                     [user_id, post_id],
@@ -3004,7 +3004,7 @@ def _session_row_to_item(
         "summary": normalize_text(row.get("summary") or "") or None,
         "source_type": row.get("source_type") or None,
         "source_post_id": row.get("source_post_id"),
-        "source_news_id": row.get("source_news_id"),
+        "source_news_id": row.get("source_content_id") or row.get("content_id") or row.get("source_news_id"),
         "status": row.get("status", "active"),
         "created_at": _format_datetime(row.get("created_at")),
         "updated_at": _format_datetime(row.get("updated_at")),
@@ -3071,7 +3071,7 @@ async def create_ai_session(
     # 插入 session
     session_id = execute_insert(
         """INSERT INTO community_ai_session
-         (user_id, title, summary, source_type, source_post_id, source_news_id, status, last_message_at, created_at, updated_at)
+         (user_id, title, summary, source_type, source_post_id, content_id, status, last_message_at, created_at, updated_at)
          VALUES (%s, %s, %s, %s, %s, %s, 'active', NOW(), NOW(), NOW())""",
         [user_id, title, "", request.source_type, request.source_post_id, request.source_news_id],
     )
@@ -3494,7 +3494,7 @@ async def create_ai_session_stream(
     # 插入 session
     session_id = execute_insert(
         """INSERT INTO community_ai_session
-         (user_id, title, summary, source_type, source_post_id, source_news_id, status, last_message_at, created_at, updated_at)
+         (user_id, title, summary, source_type, source_post_id, content_id, status, last_message_at, created_at, updated_at)
          VALUES (%s, %s, %s, %s, %s, %s, 'active', NOW(), NOW(), NOW())""",
         [user_id, title, "", request.source_type, request.source_post_id, request.source_news_id],
     )
@@ -3692,7 +3692,7 @@ def get_my_posts(
                        COALESCE(n.title, '') AS related_news_title
                 FROM community_post cp
                 LEFT JOIN `user` u ON u.id = cp.user_id
-                LEFT JOIN news n ON n.id = cp.related_news_id
+                LEFT JOIN `content` n ON n.id = cp.content_id
                 WHERE {' AND '.join(where)}
                 ORDER BY cp.created_at DESC, cp.id DESC
                 LIMIT %s OFFSET %s""",
@@ -3753,11 +3753,11 @@ def get_received_likes(
                    cp.id AS target_post_id, cp.title AS target_post_title,
                    SUBSTRING(cp.content, 1, 200) AS target_post_summary,
                    cp.created_at AS target_post_created_at,
-                   cp.related_news_id, COALESCE(n.title, '') AS related_news_title
+                   cp.content_id, COALESCE(n.title, '') AS related_news_title
             FROM user_like ul
             LEFT JOIN `user` u ON u.id = ul.user_id
             LEFT JOIN community_post cp ON cp.id = ul.target_id
-            LEFT JOIN news n ON n.id = cp.related_news_id
+            LEFT JOIN `content` n ON n.id = cp.content_id
             WHERE ul.target_type = 'post'
             AND ul.target_id IN ({placeholders})
             AND ul.user_id != %s
@@ -3820,11 +3820,11 @@ def get_received_comments(
                    cp.id AS target_post_id, cp.title AS target_post_title,
                    SUBSTRING(cp.content, 1, 200) AS target_post_summary,
                    cp.created_at AS target_post_created_at,
-                   cp.related_news_id, COALESCE(n.title, '') AS related_news_title
+                   cp.content_id, COALESCE(n.title, '') AS related_news_title
             FROM post_comment pc
             LEFT JOIN `user` u ON u.id = pc.user_id
             LEFT JOIN community_post cp ON cp.id = pc.post_id
-            LEFT JOIN news n ON n.id = cp.related_news_id
+            LEFT JOIN `content` n ON n.id = cp.content_id
             WHERE pc.post_id IN ({placeholders})
             AND pc.status IN (1, 2)
             AND pc.user_id != %s
@@ -3888,11 +3888,11 @@ def get_received_favorites(
                    cp.id AS target_post_id, cp.title AS target_post_title,
                    SUBSTRING(cp.content, 1, 200) AS target_post_summary,
                    cp.created_at AS target_post_created_at,
-                   cp.related_news_id, COALESCE(n.title, '') AS related_news_title
+                   cp.content_id, COALESCE(n.title, '') AS related_news_title
             FROM favorite f
             LEFT JOIN `user` u ON u.id = f.user_id
             LEFT JOIN community_post cp ON cp.id = f.target_id
-            LEFT JOIN news n ON n.id = cp.related_news_id
+            LEFT JOIN `content` n ON n.id = cp.content_id
             WHERE f.target_type = 'post'
             AND f.target_id IN ({placeholders})
             AND f.user_id != %s

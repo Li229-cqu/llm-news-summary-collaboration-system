@@ -25,7 +25,7 @@ def _news_has_fulltext_index() -> bool:
                 SELECT COUNT(*) AS total
                 FROM information_schema.STATISTICS
                 WHERE TABLE_SCHEMA = DATABASE()
-                  AND TABLE_NAME = 'news'
+                  AND TABLE_NAME = 'content'
                   AND INDEX_TYPE = 'FULLTEXT'
                   AND INDEX_NAME = 'ft_news_search'
                 """
@@ -73,7 +73,7 @@ def _news_source_url_select() -> str:
                 SELECT COUNT(*) AS total
                 FROM information_schema.COLUMNS
                 WHERE TABLE_SCHEMA = DATABASE()
-                  AND TABLE_NAME = 'news'
+                  AND TABLE_NAME = 'content'
                   AND COLUMN_NAME = 'source_url'
                 """
             )
@@ -141,7 +141,7 @@ def _db_categories() -> list[dict[str, Any]]:
     rows = execute_query(
         """
         SELECT id, name, code, sort, status
-        FROM news_category
+        FROM content_category
         WHERE status = 1
         ORDER BY sort ASC, id ASC
         """
@@ -193,8 +193,8 @@ def _db_news_count(
     row = execute_one(
         f"""
         SELECT COUNT(*) AS total
-        FROM news n
-        LEFT JOIN news_category nc ON nc.id = n.category_id
+        FROM `content` n
+        LEFT JOIN content_category nc ON nc.id = n.category_id
         WHERE {where_sql}
         """,
         params,
@@ -235,9 +235,9 @@ def _db_news_list(
             n.status,
             n.tags,
             {_news_source_url_select()}
-        FROM news n
-        LEFT JOIN news_category nc ON nc.id = n.category_id
-        LEFT JOIN news_topic nt ON nt.id = n.topic_id
+        FROM `content` n
+        LEFT JOIN content_category nc ON nc.id = n.category_id
+        LEFT JOIN content_topic nt ON nt.id = n.topic_id
         WHERE {where_sql}
         ORDER BY n.publish_time DESC, n.id DESC
         LIMIT %s OFFSET %s
@@ -282,7 +282,7 @@ def _db_subscribed_news(
     total_row = execute_one(
         """
         SELECT COUNT(*) AS total
-        FROM news n
+        FROM `content` n
         INNER JOIN user_category_subscription ucs
           ON ucs.category_id = n.category_id AND ucs.user_id = %s
         WHERE n.status = 1
@@ -311,10 +311,10 @@ def _db_subscribed_news(
             n.status,
             n.tags,
             {_news_source_url_select()}
-        FROM news n
+        FROM `content` n
         INNER JOIN user_category_subscription ucs
           ON ucs.category_id = n.category_id AND ucs.user_id = %s
-        LEFT JOIN news_category nc ON nc.id = n.category_id
+        LEFT JOIN content_category nc ON nc.id = n.category_id
         WHERE n.status = 1
         ORDER BY n.publish_time DESC, n.updated_at DESC, n.id DESC
         LIMIT %s OFFSET %s
@@ -344,7 +344,7 @@ def _db_hot_news(limit: int = 10, category_id: Optional[int] = None) -> list[dic
             SELECT n.id, n.title, n.cover_image, COALESCE(nc.name, '未分类') AS category_name,
                    n.source, n.view_count, n.comment_count, n.like_count, n.favorite_count, n.publish_time,
                    (COALESCE(n.view_count,0) + COALESCE(n.like_count,0)*5 + COALESCE(n.favorite_count,0)*4 + COALESCE(n.comment_count,0)*6) AS heat_score
-            FROM news n LEFT JOIN news_category nc ON nc.id = n.category_id
+            FROM `content` n LEFT JOIN content_category nc ON nc.id = n.category_id
             WHERE {base_where} {cat_where} {time_condition}
             ORDER BY heat_score DESC, n.view_count DESC, n.like_count DESC, n.favorite_count DESC, n.comment_count DESC, n.publish_time DESC, n.id DESC
             LIMIT %s
@@ -395,9 +395,9 @@ def _db_news_detail(news_id: int, current_user: Optional[Any] = None) -> dict[st
             n.status,
             n.tags,
             {_news_source_url_select()}
-        FROM news n
-        LEFT JOIN news_category nc ON nc.id = n.category_id
-        LEFT JOIN news_topic nt ON nt.id = n.topic_id
+        FROM `content` n
+        LEFT JOIN content_category nc ON nc.id = n.category_id
+        LEFT JOIN content_topic nt ON nt.id = n.topic_id
         WHERE n.id = %s AND n.status = 1
         LIMIT 1
         """,
@@ -410,7 +410,7 @@ def _db_news_detail(news_id: int, current_user: Optional[Any] = None) -> dict[st
     timeline_news_count = 0
     if topic_id is not None:
         count_row = execute_one(
-            "SELECT COUNT(*) AS total FROM news WHERE topic_id = %s AND status = 1",
+            "SELECT COUNT(*) AS total FROM `content` WHERE topic_id = %s AND status = 1",
             [topic_id],
         )
         timeline_news_count = int((count_row or {}).get("total") or 0)
@@ -437,9 +437,9 @@ def _db_news_detail(news_id: int, current_user: Optional[Any] = None) -> dict[st
             n.status,
             n.tags,
             {_news_source_url_select()}
-        FROM news n
-        LEFT JOIN news_category nc ON nc.id = n.category_id
-        LEFT JOIN news_topic nt ON nt.id = n.topic_id
+        FROM `content` n
+        LEFT JOIN content_category nc ON nc.id = n.category_id
+        LEFT JOIN content_topic nt ON nt.id = n.topic_id
         WHERE n.status = 1 AND n.category_id = %s AND n.id <> %s
         ORDER BY n.publish_time DESC, n.id DESC
         LIMIT 3
@@ -467,9 +467,9 @@ def _db_news_detail(news_id: int, current_user: Optional[Any] = None) -> dict[st
             n.status,
             n.tags,
             {_news_source_url_select()}
-        FROM news n
-        LEFT JOIN news_category nc ON nc.id = n.category_id
-        LEFT JOIN news_topic nt ON nt.id = n.topic_id
+        FROM `content` n
+        LEFT JOIN content_category nc ON nc.id = n.category_id
+        LEFT JOIN content_topic nt ON nt.id = n.topic_id
         WHERE n.status = 1
     """
     _RECOMMEND_ORDER = "ORDER BY n.view_count DESC, n.comment_count DESC, n.like_count DESC, n.publish_time DESC, n.id DESC"
@@ -553,7 +553,7 @@ def _db_news_detail(news_id: int, current_user: Optional[Any] = None) -> dict[st
 
     detail["timeline_news_count"] = timeline_news_count
 
-    execute_update("UPDATE news SET view_count = view_count + 1, updated_at = NOW() WHERE id = %s", [news_id])
+    execute_update("UPDATE `content` SET view_count = view_count + 1, updated_at = NOW() WHERE id = %s", [news_id])
     detail["view_count"] = int(detail.get("view_count") or 0) + 1
 
     return detail
@@ -561,7 +561,7 @@ def _db_news_detail(news_id: int, current_user: Optional[Any] = None) -> dict[st
 
 def _db_record_browse(news_id: int, current_user: Optional[Any] = None) -> dict[str, Any] | None:
     news = execute_one(
-        "SELECT id, view_count FROM news WHERE id = %s AND status = 1 LIMIT 1",
+        "SELECT id, view_count FROM `content` WHERE id = %s AND status = 1 LIMIT 1",
         [news_id],
     )
     if news is None:
@@ -574,7 +574,7 @@ def _db_record_browse(news_id: int, current_user: Optional[Any] = None) -> dict[
                 """
                 SELECT id FROM browse_history
                 WHERE user_id = %s
-                  AND news_id = %s
+                  AND content_id = %s
                   AND (target_type = 'news' OR target_type IS NULL OR target_type = '')
                 LIMIT 1
                 """,
@@ -592,7 +592,7 @@ def _db_record_browse(news_id: int, current_user: Optional[Any] = None) -> dict[
             else:
                 execute_update(
                     """
-                    INSERT INTO browse_history (user_id, news_id, target_type, target_id, browse_time, created_at)
+                    INSERT INTO browse_history (user_id, content_id, target_type, target_id, browse_time, created_at)
                     VALUES (%s, %s, 'news', %s, NOW(), NOW())
                     """,
                     [current_user_id, news_id, news_id],
@@ -659,8 +659,8 @@ def search_news(
         total_row = execute_one(
             f"""
             SELECT COUNT(*) AS total
-            FROM news n
-            LEFT JOIN news_category nc ON nc.id = n.category_id
+            FROM `content` n
+            LEFT JOIN content_category nc ON nc.id = n.category_id
             WHERE {where_sql}
             """,
             [like_value],
@@ -687,9 +687,9 @@ def search_news(
                 n.status,
                 n.tags,
                 {_news_source_url_select()}
-            FROM news n
-            LEFT JOIN news_category nc ON nc.id = n.category_id
-            LEFT JOIN news_topic nt ON nt.id = n.topic_id
+            FROM `content` n
+            LEFT JOIN content_category nc ON nc.id = n.category_id
+            LEFT JOIN content_topic nt ON nt.id = n.topic_id
             WHERE {where_sql}
             ORDER BY n.publish_time DESC, n.id DESC
             LIMIT %s OFFSET %s

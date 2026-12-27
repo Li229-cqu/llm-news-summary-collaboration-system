@@ -167,8 +167,8 @@ def _db_topics() -> list[TimelineTopic] | None:
             nt.source_type,
             nt.auto_generated_at,
             COALESCE(COUNT(n.id), 0) AS news_count
-        FROM news_topic nt
-        LEFT JOIN news n
+        FROM content_topic nt
+        LEFT JOIN `content` n
           ON n.topic_id = nt.id
          AND n.status = 1
         WHERE nt.status = 1
@@ -204,7 +204,7 @@ def _get_topic_from_db(topic_id: int) -> dict[str, Any] | None:
             heat_score,
             summary,
             status
-        FROM news_topic
+        FROM content_topic
         WHERE id = %s AND status = 1
         LIMIT 1
         """,
@@ -250,8 +250,8 @@ def _topic_news_from_db(topic_id: int) -> list[dict[str, Any]] | None:
             n.favorite_count,
             n.status,
             n.tags
-        FROM news n
-        LEFT JOIN news_category nc ON nc.id = n.category_id
+        FROM `content` n
+        LEFT JOIN content_category nc ON nc.id = n.category_id
         WHERE n.status = 1
           AND n.topic_id = %s
         ORDER BY n.publish_time ASC, n.id ASC
@@ -325,7 +325,7 @@ def _cached_timeline_from_db(topic_id: int) -> dict[str, Any] | None:
                 id,
                 topic_id,
                 timeline_json,
-                source_news_ids,
+                source_content_ids,
                 metadata_json,
                 generate_status,
                 generated_at,
@@ -343,7 +343,7 @@ def _cached_timeline_from_db(topic_id: int) -> dict[str, Any] | None:
                 id,
                 topic_id,
                 timeline_json,
-                source_news_ids,
+                source_content_ids,
                 generate_status,
                 generated_at,
                 updated_at
@@ -495,7 +495,7 @@ def _save_cache_to_db(result: TimelineGenerateResult, metadata: dict[str, Any] |
             execute_update(
                 """
                 INSERT INTO event_timeline (
-                    topic_id, timeline_json, source_news_ids,
+                    topic_id, timeline_json, source_content_ids,
                     metadata_json, generate_status, generated_at, updated_at
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
@@ -513,7 +513,7 @@ def _save_cache_to_db(result: TimelineGenerateResult, metadata: dict[str, Any] |
             execute_update(
                 """
                 INSERT INTO event_timeline (
-                    topic_id, timeline_json, source_news_ids,
+                    topic_id, timeline_json, source_content_ids,
                     generate_status, generated_at, updated_at
                 ) VALUES (%s, %s, %s, %s, %s, %s)
                 """,
@@ -1345,7 +1345,7 @@ def _build_ai_result(topic: dict[str, Any], data: dict[str, Any]) -> TimelineGen
                     category_name=normalize_text(item.get("category_name", "")),
                 ),
                 event_summary=normalize_text(item.get("event_summary")),
-                source_news_id=int(item.get("source_news_id") or 0),
+                source_news_id=int(item.get("content_id") or item.get("source_news_id") or 0),
                 source_title=normalize_text(item.get("source_title")),
                 source_name=normalize_text(item.get("source_name")),
                 event_type=_normalize_timeline_event_type(item.get("event_type")),
@@ -1537,7 +1537,7 @@ async def generate_timeline(topic_id: int, current_user: Optional[UserInfo] = No
             execute_update(
                 """
                 INSERT INTO event_timeline (
-                    topic_id, timeline_json, source_news_ids,
+                    topic_id, timeline_json, source_content_ids,
                     generate_status, generated_at, updated_at
                 ) VALUES (%s, %s, %s, %s, %s, %s)
                 """,
@@ -1595,8 +1595,8 @@ def auto_cluster_timeline_topics(request) -> dict[str, Any]:
     )
 
     if result.get("success"):
-        manual_count = execute_one("SELECT COUNT(*) as c FROM news_topic WHERE source_type='manual' AND status=1")
-        auto_active = execute_one("SELECT COUNT(*) as c FROM news_topic WHERE source_type='auto' AND status=1")
+        manual_count = execute_one("SELECT COUNT(*) as c FROM content_topic WHERE source_type='manual' AND status=1")
+        auto_active = execute_one("SELECT COUNT(*) as c FROM content_topic WHERE source_type='auto' AND status=1")
         result.update({
             "message": "预览完成，未写入数据库。" if request.dry_run else "自动话题已发布，用户端 /timeline 可查看。",
             "summary": {

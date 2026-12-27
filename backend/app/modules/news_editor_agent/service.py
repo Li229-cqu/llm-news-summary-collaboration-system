@@ -105,7 +105,7 @@ class AgentService:
             task_id = execute_insert(
                 """
                 INSERT INTO agent_task (
-                    user_id, news_id, task_type, input_text,
+                    user_id, content_id, task_type, input_text,
                     status, progress, total_steps, completed_steps,
                     created_at, updated_at
                 ) VALUES (%s, %s, %s, %s, 'pending', 0, 8, 0, %s, %s)
@@ -351,7 +351,7 @@ class AgentService:
             return AgentTaskDetailResponse(
                 id=task["id"],
                 user_id=task.get("user_id", 0),
-                news_id=task.get("news_id"),
+                news_id=task.get("content_id"),
                 task_type=task.get("task_type", "news_editor"),
                 input_text=task.get("input_text", ""),
                 cleaned_text=task.get("cleaned_text"),
