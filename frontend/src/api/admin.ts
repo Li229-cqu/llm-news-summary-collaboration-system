@@ -1539,3 +1539,88 @@ export async function getAdminAnalyticsContentOverview(params: AdminContentOverv
   })
 }
 
+// ── M10: 提示词模板配置化 ────────────────────────────────────────
+
+export interface PromptTemplateOption {
+  value: string
+  label: string
+}
+
+export interface PromptTemplateItem {
+  id: number
+  name: string
+  function_type: string
+  content_type: string
+  prompt_content: string
+  variables_json: string[] | null
+  version: string
+  status: number
+  is_default: number
+  remark: string
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface PromptTemplateListResponse {
+  items: PromptTemplateItem[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface PromptTemplatePayload {
+  name: string
+  function_type: string
+  content_type: string
+  prompt_content: string
+  variables_json: string[] | null
+  version: string
+  status: number
+  is_default: number
+  remark: string
+}
+
+export interface PromptTemplateQueryParams {
+  function_type?: string
+  status?: number | null
+  keyword?: string
+  page?: number
+  page_size?: number
+}
+
+export async function getPromptTemplateOptions(): Promise<{ function_types: PromptTemplateOption[] }> {
+  return request.get('/api/admin/prompt-templates/options')
+}
+
+export async function getPromptTemplateList(params: PromptTemplateQueryParams = {}): Promise<PromptTemplateListResponse> {
+  return request.get('/api/admin/prompt-templates', {
+    params: {
+      function_type: params.function_type || undefined,
+      status: params.status ?? undefined,
+      keyword: params.keyword || undefined,
+      page: params.page ?? 1,
+      page_size: params.page_size ?? 10,
+    },
+  })
+}
+
+export async function getPromptTemplateDetail(templateId: number): Promise<PromptTemplateItem> {
+  return request.get(`/api/admin/prompt-templates/${templateId}`)
+}
+
+export async function createPromptTemplate(payload: PromptTemplatePayload): Promise<PromptTemplateItem> {
+  return request.post('/api/admin/prompt-templates', payload)
+}
+
+export async function updatePromptTemplate(templateId: number, payload: PromptTemplatePayload): Promise<PromptTemplateItem> {
+  return request.put(`/api/admin/prompt-templates/${templateId}`, payload)
+}
+
+export async function setPromptTemplateStatus(templateId: number, status: number): Promise<{ ok: boolean }> {
+  return request.post(`/api/admin/prompt-templates/${templateId}/status`, { status })
+}
+
+export async function setPromptTemplateDefault(templateId: number): Promise<{ ok: boolean }> {
+  return request.post(`/api/admin/prompt-templates/${templateId}/default`)
+}
+

@@ -19,9 +19,10 @@ import AdminTimelineManagement from '@/components/admin/AdminTimelineManagement.
 import AdminUserManagement from '@/components/admin/AdminUserManagement.vue'
 import AdminOpsManagement from '@/components/admin/AdminOpsManagement.vue'
 import AdminAnalyticsDashboard from '@/components/admin/AdminAnalyticsDashboard.vue'
+import AdminPromptTemplates from '@/components/admin/AdminPromptTemplates.vue'
 import { useUserStore } from '@/stores/user'
 
-type AdminSection = 'analytics' | 'pending' | 'news' | 'posts' | 'comments' | 'rankings' | 'timelines' | 'users' | 'ops'
+type AdminSection = 'analytics' | 'pending' | 'news' | 'posts' | 'comments' | 'rankings' | 'prompts' | 'timelines' | 'users' | 'ops'
 
 const userStore = useUserStore()
 
@@ -35,7 +36,7 @@ function normalizeAvatarUrl(url?: string | null): string {
 const activeTab = ref<AdminSection>('analytics')
 const pendingCenterKey = ref(0)
 const analyticsKey = ref(0)
-const contentOpsChildren: AdminSection[] = ['news', 'rankings', 'posts', 'comments']
+const contentOpsChildren: AdminSection[] = ['news', 'rankings', 'posts', 'comments', 'prompts']
 
 const topLevelSections = computed(() => [
   { key: 'analytics', label: '数据看板', icon: DataBoard },
@@ -50,6 +51,7 @@ const contentOpsSections = computed(() => [
   { key: 'rankings', label: '榜单运营', icon: TrendCharts },
   { key: 'posts', label: '社区帖子管理', icon: Message },
   { key: 'comments', label: '评论管理', icon: Files },
+  { key: 'prompts', label: '提示词模板', icon: Message },
 ] as const)
 
 const visibleTopLevelSections = computed(() => (
@@ -136,6 +138,7 @@ async function handleTabChange(tabKey: string) {
           <AdminPostManagement v-if="activeTab === 'posts'" @changed="loadDashboard" />
           <AdminCommentReview v-if="activeTab === 'comments'" @changed="loadDashboard" />
           <AdminRankingManagement v-if="activeTab === 'rankings'" @changed="loadDashboard" @navigate="(tab: string) => loadSection(tab as AdminSection)" />
+          <AdminPromptTemplates v-if="activeTab === 'prompts'" @changed="loadDashboard" />
           <AdminTimelineManagement v-if="activeTab === 'timelines'" @changed="loadDashboard" />
           <AdminUserManagement v-if="activeTab === 'users'" @changed="loadDashboard" />
           <AdminOpsManagement v-if="activeTab === 'ops'" />

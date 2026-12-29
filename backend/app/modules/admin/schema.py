@@ -789,7 +789,9 @@ class PromptTemplateItem(BaseModel):
     id: int
     name: str
     function_type: str
+    content_type: str = 'general'
     prompt_content: str
+    variables_json: Optional[list[str]] = None
     version: str = 'v1'
     status: int = 1
     is_default: int = 0
@@ -808,7 +810,9 @@ class PromptTemplateListResponse(BaseModel):
 class PromptTemplatePayload(BaseModel):
     name: str
     function_type: str
+    content_type: str = 'general'
     prompt_content: str
+    variables_json: Optional[list[str]] = None
     version: str = 'v1'
     status: int = 1
     is_default: int = 0

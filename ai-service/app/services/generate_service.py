@@ -504,7 +504,7 @@ async def generate_title_summary(request: GenerateRequest) -> GenerateResponse:
 
             if request.summary_length in ("short", "both"):
                 logger.info("开始生成短摘要（独立调用）")
-                short_messages = build_messages(request, "short")
+                short_messages = build_messages(request, "short", prompt_override=request.prompt_override)
                 short_llm_response = await call_summary_llm(short_messages)
                 
                 logger.info(f"短摘要原始响应长度: {len(short_llm_response)}")
@@ -517,7 +517,7 @@ async def generate_title_summary(request: GenerateRequest) -> GenerateResponse:
 
             if request.summary_length in ("long", "both"):
                 logger.info("开始生成长摘要（独立调用）")
-                long_messages = build_messages(request, "long")
+                long_messages = build_messages(request, "long", prompt_override=request.prompt_override)
                 long_llm_response = await call_summary_llm(long_messages)
                 
                 logger.info(f"长摘要原始响应长度: {len(long_llm_response)}")
@@ -631,7 +631,7 @@ async def generate_title_summary(request: GenerateRequest) -> GenerateResponse:
         logger.info(f"单AI模式已启用，准备调用智谱 GLM: model={settings.summary_llm_model}")
 
         try:
-            messages = build_messages(request)
+            messages = build_messages(request, prompt_override=request.prompt_override)
             llm_response = await call_llm(messages)
 
             response = parse_llm_response(

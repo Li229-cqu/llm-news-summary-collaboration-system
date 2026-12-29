@@ -2960,6 +2960,39 @@ def test_ai_connection() -> Dict[str, Any]:
 
 # ── M10: Prompt Template service ────────────────────────────────────
 
+
+def _parse_variables_json(value: Any) -> List[str]:
+    """解析 variables_json 列（JSON 列可能返回 str / list / None）。"""
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return [str(v) for v in value]
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = json.loads(value)
+            return [str(v) for v in parsed] if isinstance(parsed, list) else []
+        except Exception:  # noqa: BLE001
+            return []
+    return []
+
+
+def _prompt_template_row_to_item(row: Dict[str, Any]) -> PromptTemplateItem:
+    return PromptTemplateItem(
+        id=row['id'],
+        name=row['name'],
+        function_type=row['function_type'],
+        content_type=row.get('content_type', 'general') or 'general',
+        prompt_content=row['prompt_content'],
+        variables_json=_parse_variables_json(row.get('variables_json')),
+        version=row.get('version', 'v1'),
+        status=row.get('status', 1),
+        is_default=row.get('is_default', 0),
+        remark=row.get('remark', ''),
+        created_at=format_datetime(row.get('created_at')) or None,
+        updated_at=format_datetime(row.get('updated_at')) or None,
+    )
+
+
 FUNCTION_TYPE_LABELS: Dict[str, str] = {
     'title_generation': '标题生成',
     'summary_generation': '摘要生成',
@@ -3008,20 +3041,7 @@ def get_prompt_templates(
         params + [max(page_size, 1), offset],
     )
 
-    items = []
-    for r in rows:
-        items.append(PromptTemplateItem(
-            id=r['id'],
-            name=r['name'],
-            function_type=r['function_type'],
-            prompt_content=r['prompt_content'],
-            version=r.get('version', 'v1'),
-            status=r.get('status', 1),
-            is_default=r.get('is_default', 0),
-            remark=r.get('remark', ''),
-            created_at=format_datetime(r.get('created_at')) or None,
-            updated_at=format_datetime(r.get('updated_at')) or None,
-        ).model_dump())
+    items = [_prompt_template_row_to_item(r).model_dump() for r in rows]
 
     return PromptTemplateListResponse(items=items, total=total, page=page, page_size=page_size).model_dump()
 
@@ -3030,12 +3050,14 @@ def create_prompt_template(payload: PromptTemplatePayload, current_user: Any | N
     """M10: Create a new prompt template."""
     if payload.is_default:
         execute_update(
-            'UPDATE ai_prompt_template SET is_default = 0 WHERE function_type = %s',
-            [payload.function_type],
+            'UPDATE ai_prompt_template SET is_default = 0 WHERE function_type = %s AND content_type = %s',
+            [payload.function_type, payload.content_type],
         )
+    variables_json = json.dumps(payload.variables_json or [], ensure_ascii=False)
     tid = execute_insert(
-        'INSERT INTO ai_prompt_template (name, function_type, prompt_content, version, status, is_default, remark) VALUES (%s,%s,%s,%s,%s,%s,%s)',
-        [payload.name, payload.function_type, payload.prompt_content, payload.version, payload.status, payload.is_default, payload.remark],
+        'INSERT INTO ai_prompt_template (name, function_type, content_type, prompt_content, variables_json, version, status, is_default, remark) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)',
+        [payload.name, payload.function_type, payload.content_type, payload.prompt_content,
+         variables_json, payload.version, payload.status, payload.is_default, payload.remark],
     )
     row = execute_one('SELECT * FROM ai_prompt_template WHERE id = %s', [tid])
     if not row:
@@ -3049,13 +3071,7 @@ def create_prompt_template(payload: PromptTemplatePayload, current_user: Any | N
         description=f'Create prompt template {payload.name}',
         result='success',
     )
-    return PromptTemplateItem(
-        id=row['id'], name=row['name'], function_type=row['function_type'],
-        prompt_content=row['prompt_content'], version=row.get('version', 'v1'),
-        status=row.get('status', 1), is_default=row.get('is_default', 0),
-        remark=row.get('remark', ''), created_at=format_datetime(row.get('created_at')) or None,
-        updated_at=format_datetime(row.get('updated_at')) or None,
-    ).model_dump()
+    return _prompt_template_row_to_item(row).model_dump()
 
 
 def get_prompt_template_detail(template_id: int) -> Dict[str, Any]:
@@ -3063,28 +3079,24 @@ def get_prompt_template_detail(template_id: int) -> Dict[str, Any]:
     row = execute_one('SELECT * FROM ai_prompt_template WHERE id = %s', [template_id])
     if not row:
         raise AppException(code=404, message='模板不存在')
-    return PromptTemplateItem(
-        id=row['id'], name=row['name'], function_type=row['function_type'],
-        prompt_content=row['prompt_content'], version=row.get('version', 'v1'),
-        status=row.get('status', 1), is_default=row.get('is_default', 0),
-        remark=row.get('remark', ''), created_at=format_datetime(row.get('created_at')) or None,
-        updated_at=format_datetime(row.get('updated_at')) or None,
-    ).model_dump()
+    return _prompt_template_row_to_item(row).model_dump()
 
 
 def update_prompt_template(template_id: int, payload: PromptTemplatePayload, current_user: Any | None = None) -> Dict[str, Any]:
     """M10: Update a prompt template."""
-    existing = execute_one('SELECT id FROM ai_prompt_template WHERE id = %s', [template_id])
+    existing = execute_one('SELECT id, function_type, content_type FROM ai_prompt_template WHERE id = %s', [template_id])
     if not existing:
         raise AppException(code=404, message='模板不存在')
     if payload.is_default:
         execute_update(
-            'UPDATE ai_prompt_template SET is_default = 0 WHERE function_type = %s',
-            [payload.function_type],
+            'UPDATE ai_prompt_template SET is_default = 0 WHERE function_type = %s AND content_type = %s',
+            [payload.function_type, payload.content_type],
         )
+    variables_json = json.dumps(payload.variables_json or [], ensure_ascii=False)
     execute_update(
-        'UPDATE ai_prompt_template SET name=%s, function_type=%s, prompt_content=%s, version=%s, status=%s, is_default=%s, remark=%s WHERE id=%s',
-        [payload.name, payload.function_type, payload.prompt_content, payload.version, payload.status, payload.is_default, payload.remark, template_id],
+        'UPDATE ai_prompt_template SET name=%s, function_type=%s, content_type=%s, prompt_content=%s, variables_json=%s, version=%s, status=%s, is_default=%s, remark=%s WHERE id=%s',
+        [payload.name, payload.function_type, payload.content_type, payload.prompt_content,
+         variables_json, payload.version, payload.status, payload.is_default, payload.remark, template_id],
     )
     write_admin_operation_log(
         current_user=current_user,

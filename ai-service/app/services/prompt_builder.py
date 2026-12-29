@@ -1,27 +1,19 @@
-""""""
+"""提示词拼装（模板配置化）。
+
+主文案来自 ``prompt_templates.py`` 内置模板，可被请求传入的 ``prompt_override`` 覆盖；
+摘要长短模式相关的结构化指令仍按 summary_mode 计算后作为变量填入模板。
+"""
 
 from __future__ import annotations
 
-from typing import List
-
+from typing import List, Optional
 
 from app.schemas.generate import GenerateRequest
+from app.services.prompt_templates import render_prompt
 
 
-def build_generate_prompt(request: GenerateRequest, summary_mode: str = "both") -> str:
-    """
-    构造标题摘要生成 prompt。
-
-    参数：
-    - summary_mode: "short" | "long" | "both" - 指定生成哪种摘要
-
-    要求：
-    - 模型必须只返回 JSON，不要 markdown，不要解释文字
-    - JSON 字段必须完整，符合 GenerateResponse 结构
-    """
-
-    summary_type_desc = "抽取原文关键句" if request.summary_type == "extract" else "重新概括组织"
-
+def _summary_mode_sections(summary_mode: str) -> tuple[str, str]:
+    """按摘要模式返回 (summary_prompt 指令段, return_field 字段提示)。"""
     if summary_mode == "short":
         summary_prompt = """2. 摘要生成：
    - 仅生成短摘要（summary_short）
@@ -36,77 +28,66 @@ def build_generate_prompt(request: GenerateRequest, summary_mode: str = "both") 
    - 要求：详细展开关键内容，包含背景信息、具体数据、分析解读
    - 必须包含短摘要中没有的额外细节和深度信息"""
         return_field = '"summary_long": "长摘要文本（300-600字）"'
-    else:
-        summary_prompt = """2. 摘要生成：
+    summary_prompt = """2. 摘要生成：
    - 短摘要（summary_short）：50-150 字，高度浓缩核心信息
    - 长摘要（summary_long）：300-600 字，详细展开关键内容
    - 长短摘要必须有明显区别，长摘要应包含短摘要没有的背景、细节和分析"""
-        return_field = '"summary_short": "短摘要文本（50-150字）",\n  "summary_long": "长摘要文本（300-600字）"'
-
-    prompt = f"""你是一个专业的新闻编辑 AI。根据以下要求生成新闻标题、摘要和分析结果。
-
-【输入新闻】
-{request.input_text}
-
-【生成要求】
-1. 标题数量：{request.title_count} 个
-   - 风格：{request.title_style}
-   - 生成高质量、不同角度的标题
-
-{summary_prompt}
-
-3. 关键词提取：自动识别 3-8 个关键词
-4. 新闻要素识别：识别 who、what、when、where、why、how
-5. 一致性评估：评分 0-100，风险等级 low/medium/high
-
-【返回格式】
-只返回一个 JSON 对象，不要 markdown 包裹，不要代码块，不要任何解释文字。
-
-JSON 结构：
-{{
-  "candidate_titles": ["标题1", "标题2", ...],
-  {return_field},
-  "summary_points": ["要点1", "要点2", "要点3"],
-  "keywords": ["关键词1", "关键词2", ...],
-  "elements": {{
-    "who": "新闻主体",
-    "what": "新闻事件",
-    "when": "新闻时间",
-    "where": "新闻地点",
-    "why": "新闻原因",
-    "how": "新闻方式"
-  }},
-  "consistency": {{
-    "score": 85,
-    "risk_level": "low",
-    "issues": ["潜在问题1"],
-    "suggestions": ["改进建议1"]
-  }}
-}}
-
-【字段规则】
-- candidate_titles 的数量必须恰好等于 {request.title_count}
-- risk_level 只能是 low、medium、high 之一
-- score 必须是 0-100 之间的整数
-- keywords 数量建议 3-8 个
-- elements 的所有字段都必须有实际内容
-- 标题和摘要必须忠于原文，不要编造原文没有的信息
-
-【开始生成】
-请直接返回 JSON，不要其他内容。
-"""
-    return prompt
+    return_field = '"summary_short": "短摘要文本（50-150字）",\n  "summary_long": "长摘要文本（300-600字）"'
+    return summary_prompt, return_field
 
 
-def build_messages(request: GenerateRequest, summary_mode: str = "both") -> list[dict]:
-    """
-    构造消息列表供 LLM 调用。
+def build_generate_variables(
+    request: GenerateRequest, summary_mode: str = "both"
+) -> dict:
+    """拼装模板渲染所需变量。"""
+    summary_prompt, return_field = _summary_mode_sections(summary_mode)
+    summary_type_desc = "抽取原文关键句" if request.summary_type == "extract" else "重新概括组织"
+    return {
+        "input_text": request.input_text,
+        "title_count": request.title_count,
+        "title_style": request.title_style,
+        "summary_style": request.summary_style,
+        "summary_type_desc": summary_type_desc,
+        "summary_prompt": summary_prompt,
+        "return_field": return_field,
+    }
+
+
+def build_generate_prompt(
+    request: GenerateRequest,
+    summary_mode: str = "both",
+    prompt_override: Optional[str] = None,
+) -> str:
+    """构造标题摘要生成的 user prompt。
 
     参数：
-    - summary_mode: "short" | "long" | "both" - 指定生成哪种摘要
+    - summary_mode: "short" | "long" | "both"
+    - prompt_override: 后台/请求传入的覆盖模板文本，为空则用内置默认模板
+    """
+    variables = build_generate_variables(request, summary_mode)
+    _system, user_prompt = render_prompt(
+        "title_summary", variables, override=prompt_override
+    )
+    return user_prompt
+
+
+def build_messages(
+    request: GenerateRequest,
+    summary_mode: str = "both",
+    prompt_override: Optional[str] = None,
+) -> list[dict]:
+    """构造消息列表供 LLM 调用。
 
     返回格式：
-    [{"role": "user", "content": "...prompt..."}]
+    [{"role": "system", "content": "..."}, {"role": "user", "content": "..."}]
+    （无 system 段时仅返回 user 消息）
     """
-    prompt = build_generate_prompt(request, summary_mode)
-    return [{"role": "user", "content": prompt}]
+    variables = build_generate_variables(request, summary_mode)
+    system_prompt, user_prompt = render_prompt(
+        "title_summary", variables, override=prompt_override
+    )
+    messages: List[dict] = []
+    if system_prompt:
+        messages.append({"role": "system", "content": system_prompt})
+    messages.append({"role": "user", "content": user_prompt})
+    return messages

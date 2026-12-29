@@ -14,6 +14,8 @@ class GenerateRequest(BaseModel):
     title_style: str = "客观新闻型"
     summary_length: Literal["short", "long", "both"] = "both"
     skip_evidence: bool = False
+    # 后台配置化模板覆盖文本（可选）；为空时使用内置默认模板
+    prompt_override: Optional[str] = None
 
 
 class NewsElement(BaseModel):
