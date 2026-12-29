@@ -230,7 +230,19 @@ class CommentSummaryExecutor(NodeExecutor):
         texts = [str(row.get("content") or "").strip() for row in rows]
         texts = [text for text in texts if text]
         if not texts:
-            raise NodeExecutionError("该内容暂无评论，无法总结")
+            # 没有评论属于「无内容可总结」，不是执行失败：照常完成并返回空结果
+            output = {
+                "summary": "",
+                "sentiment": "",
+                "keywords": [],
+                "key_points": [],
+                "comment_count": 0,
+                "source": "",
+                "empty": True,
+                "empty_reason": "该内容暂无评论",
+            }
+            ctx.outputs[self.key] = output
+            return output
 
         data = call_ai("comment-summary", {"comments": texts})
         output = {

@@ -76,7 +76,7 @@ function resetAll() { aiDraft.resetParams(); ElMessage.success('已恢复默认�
 <style scoped>
 .ps { display: flex; flex-direction: column; padding-bottom: 16px; }
 .ps__title {
-  padding: 18px 20px 14px; font-size: 17px; font-weight: 700; color: var(--color-text-primary);
+  padding: 18px 20px 14px; font-size: 18px; font-weight: 700; color: var(--color-text-primary);
   border-bottom: 1px solid var(--color-border);
 }
 
@@ -84,18 +84,18 @@ function resetAll() { aiDraft.resetParams(); ElMessage.success('已恢复默认�
 .ps__trigger {
   width: 100%; display: flex; align-items: center; gap: 6px;
   padding: 13px 20px; background: none; border: none; cursor: pointer;
-  font-size: 14px; text-align: left; color: var(--color-text-secondary);
+  font-size: 15px; text-align: left; color: var(--color-text-secondary);
   transition: background .15s;
 }
 .ps__trigger:hover { background: var(--color-bg-hover); }
 .ps__trigger-label { font-weight: 500; flex-shrink: 0; }
-.ps__trigger-val { flex: 1; text-align: right; color: var(--color-primary); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps__trigger-val { flex: 1; text-align: right; font-size: 14px; color: var(--color-primary); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ps__trigger-arrow { color: var(--color-text-muted); transition: transform .2s; flex-shrink: 0; }
 .ps__section.is-open .ps__trigger-arrow { transform: rotate(180deg); }
 
 .ps__options { padding: 0 20px 10px; display: flex; flex-direction: column; gap: 1px; }
 .ps__opt {
-  width: 100%; padding: 8px 10px 8px 20px; text-align: left; font-size: 13px; color: var(--color-text-secondary);
+  width: 100%; padding: 9px 10px 9px 20px; text-align: left; font-size: 14px; color: var(--color-text-secondary);
   background: none; border: none; border-radius: 6px; cursor: pointer; transition: all .12s;
 }
 .ps__opt:hover { background: var(--color-primary-soft); color: var(--color-primary); }
@@ -103,7 +103,7 @@ function resetAll() { aiDraft.resetParams(); ElMessage.success('已恢复默认�
 
 .ps__footer { padding: 12px 20px; border-top: 1px solid var(--color-border); }
 .ps__reset {
-  width: 100%; padding: 8px; font-size: 13px; color: var(--color-text-muted); background: var(--color-bg-hover);
+  width: 100%; padding: 9px; font-size: 14px; color: var(--color-text-muted); background: var(--color-bg-hover);
   border: 1px solid var(--color-border); border-radius: 6px; cursor: pointer; transition: all .15s;
 }
 .ps__reset:hover { background: var(--color-primary-soft); border-color: var(--color-primary-light); color: var(--color-primary); }
@@ -111,31 +111,34 @@ function resetAll() { aiDraft.resetParams(); ElMessage.success('已恢复默认�
 .ps__history { padding: 0 20px 16px; }
 .ps__history-btn {
   width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px;
-  padding: 10px; background: var(--color-primary-soft); border: 1px solid var(--color-primary-light);
-  border-radius: 8px; font-size: 14px; font-weight: 600; color: var(--color-primary);
+  padding: 11px; background: var(--color-primary-soft); border: 1px solid var(--color-primary-light);
+  border-radius: 8px; font-size: 15px; font-weight: 600; color: var(--color-primary);
   cursor: pointer; transition: all .15s;
 }
 .ps__history-btn:hover { background: var(--color-primary-light); }
 
 .ps__hint {
   padding: 8px 20px 0;
-  font-size: 11.5px;
-  line-height: 1.6;
+  font-size: 12.5px;
+  line-height: 1.7;
   color: var(--color-text-secondary);
 }
 
-/* 编排模式下的第二块面板：标题变细、留白收紧，避免把主操作挤出视野 */
+/* 编排模式下的第二块面板：与「处理任务」块同款细号灰标题 */
 .ps--compact { border-top: 1px solid var(--color-primary-light); padding-top: 4px; }
 .ps--compact .ps__title {
-  padding: 14px 20px 10px;
+  padding: 16px 20px 10px;
   font-size: 13px;
   font-weight: 600;
   color: var(--color-text-secondary);
   letter-spacing: 0.4px;
 }
-.ps--compact .ps__trigger { padding: 10px 20px; font-size: 13px; }
-.ps--compact .ps__options { padding: 0 20px 8px; }
-.ps--compact .ps__footer { padding: 10px 20px; }
-.ps--compact .ps__history { padding: 0 20px 14px; }
-.ps--compact .ps__history-btn { padding: 8px; font-size: 13px; }
+.ps--compact .ps__trigger { padding: 11px 20px; font-size: 14px; }
+.ps--compact .ps__trigger-val { font-size: 13.5px; }
+.ps--compact .ps__options { padding: 0 20px 10px; }
+.ps--compact .ps__opt { font-size: 13.5px; padding: 7px 10px 7px 20px; }
+.ps--compact .ps__footer { padding: 12px 20px; }
+.ps--compact .ps__reset { font-size: 13.5px; padding: 9px; }
+.ps--compact .ps__history { padding: 0 20px 16px; }
+.ps--compact .ps__history-btn { padding: 9px; font-size: 14px; }
 </style>

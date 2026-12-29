@@ -1,4 +1,4 @@
-<!-- 智审生成页主区：编排执行结果（进度、逐节点结果、写回） -->
+﻿<!-- 智审生成页主区：编排执行结果（进度、逐节点结果、写回） -->
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
@@ -15,7 +15,7 @@ const statusText = computed(() => {
   if (pipeline.running) return '执行中'
   if (!execution.value) return ''
   if (execution.value.status === 'completed') return '已完成'
-  if (execution.value.status === 'failed') return '部分失败'
+  if (execution.value.status === 'failed') return '部分未完成'
   return '排队中'
 })
 
@@ -25,11 +25,15 @@ const progressStatus = computed(() => {
   return undefined
 })
 
+const unfinishedNodes = computed(() =>
+  (execution.value?.nodes || []).filter((node) => node.status === 'failed'),
+)
+
 function nodeStatusText(status: ExecutionNodeDetail['status']) {
   if (status === 'pending') return '等待'
   if (status === 'running') return '执行中'
   if (status === 'completed') return '完成'
-  if (status === 'failed') return '失败'
+  if (status === 'failed') return '未完成'
   return '跳过'
 }
 
@@ -167,11 +171,12 @@ function exitPipeline() {
         </div>
 
         <el-alert
-          v-if="execution.status === 'failed' && execution.error_message"
+          v-if="unfinishedNodes.length"
           type="warning"
           :closable="false"
           class="cp__alert"
-          :title="execution.error_message.slice(0, 300)"
+          :title="`有 ${unfinishedNodes.length} 个节点未完成：${unfinishedNodes.map((node) => node.name).join('、')}`"
+          description="各节点原因见下方结果卡片"
         />
 
         <div class="cp__nodes">
@@ -259,13 +264,21 @@ function exitPipeline() {
               </template>
 
               <template v-else-if="node.node_key === 'comment_summary'">
-                <p v-if="textOf(node, 'summary')" class="cp__summary">{{ textOf(node, 'summary') }}</p>
-                <p v-if="textOf(node, 'sentiment')" class="cp__node-empty">
-                  情绪：{{ textOf(node, 'sentiment') }}
+                <p v-if="node.output?.empty || !Number(node.output?.comment_count ?? 0)" class="cp__node-empty">
+                  该内容暂无评论，暂无内容可总结
                 </p>
-                <p v-if="textOf(node, 'source')" class="cp__node-empty">
-                  来源：{{ textOf(node, 'source') }}
-                </p>
+                <template v-else>
+                  <p v-if="textOf(node, 'summary')" class="cp__summary">{{ textOf(node, 'summary') }}</p>
+                  <p v-if="textOf(node, 'sentiment')" class="cp__node-empty">
+                    情绪：{{ textOf(node, 'sentiment') }}
+                  </p>
+                  <p v-if="node.output?.comment_count" class="cp__node-empty">
+                    参与总结的评论：{{ node.output?.comment_count }} 条
+                  </p>
+                  <p v-if="textOf(node, 'source')" class="cp__node-empty">
+                    来源：{{ textOf(node, 'source') }}
+                  </p>
+                </template>
               </template>
 
               <template v-else-if="node.node_key === 'clean_text'">
@@ -316,14 +329,14 @@ function exitPipeline() {
 }
 
 .cp__head-label {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-text-secondary);
-  margin-bottom: 4px;
+  margin-bottom: 5px;
 }
 
 .cp__head-title {
   margin: 0;
-  font-size: 18px;
+  font-size: 20px;
   line-height: 1.4;
   color: var(--color-text-primary);
 }
@@ -340,15 +353,15 @@ function exitPipeline() {
   border: 1px solid var(--color-border);
   background: transparent;
   border-radius: 999px;
-  padding: 4px 12px;
-  font-size: 12px;
+  padding: 5px 13px;
+  font-size: 13.5px;
   color: var(--color-text-secondary);
   cursor: pointer;
 }
 
 .cp__hint {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--color-text-secondary);
   line-height: 1.8;
 }
@@ -364,7 +377,7 @@ function exitPipeline() {
 }
 
 .cp__status {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--color-text-secondary);
   white-space: nowrap;
 }
@@ -401,13 +414,13 @@ function exitPipeline() {
 }
 
 .cp__node-name {
-  font-size: 14px;
+  font-size: 15.5px;
   font-weight: 600;
   color: var(--color-text-primary);
 }
 
 .cp__node-meta {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-text-secondary);
 }
 
@@ -421,14 +434,14 @@ function exitPipeline() {
 
 .cp__node-empty {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--color-text-secondary);
   line-height: 1.7;
 }
 
 .cp__node-error {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: #d64545;
   line-height: 1.7;
 }
@@ -441,13 +454,13 @@ function exitPipeline() {
 
 .cp__summary {
   margin: 0;
-  font-size: 13.5px;
-  line-height: 1.85;
+  font-size: 15px;
+  line-height: 1.9;
   color: var(--color-text-primary);
 }
 
 .cp__summary--long {
-  font-size: 13px;
+  font-size: 14.5px;
   color: var(--color-text-secondary);
 }
 
@@ -458,25 +471,25 @@ function exitPipeline() {
 }
 
 .cp__tag {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-primary);
   background: var(--color-primary-faint, #fdf1f0);
   border-radius: 999px;
-  padding: 2px 10px;
+  padding: 3px 11px;
 }
 
 .cp__kv {
   display: flex;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--color-text-secondary);
 }
 
 .cp__list {
   margin: 0;
   padding-left: 18px;
-  font-size: 12.5px;
-  line-height: 1.8;
+  font-size: 13.5px;
+  line-height: 1.85;
   color: var(--color-text-secondary);
 }
 
@@ -486,7 +499,7 @@ function exitPipeline() {
 
 .cp__raw {
   margin: 0;
-  font-size: 11.5px;
+  font-size: 12.5px;
   line-height: 1.6;
   background: var(--color-bg-hover);
   border-radius: 8px;
@@ -510,8 +523,8 @@ function exitPipeline() {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 8px;
-  font-size: 12.5px;
-  line-height: 1.8;
+  font-size: 13.5px;
+  line-height: 1.85;
 }
 
 .cp__check-name {
@@ -520,7 +533,7 @@ function exitPipeline() {
 }
 
 .cp__check-status {
-  font-size: 11.5px;
+  font-size: 12.5px;
   border-radius: 999px;
   padding: 1px 8px;
   background: var(--color-bg-hover);
@@ -571,36 +584,36 @@ function exitPipeline() {
 }
 
 .cp__edit-type {
-  font-size: 11.5px;
+  font-size: 12.5px;
   color: var(--color-primary);
   background: var(--color-primary-faint, #fdf1f0);
   border-radius: 999px;
-  padding: 1px 8px;
+  padding: 2px 9px;
 }
 
 .cp__edit-priority {
-  font-size: 11.5px;
+  font-size: 12.5px;
   color: var(--color-text-muted);
 }
 
 .cp__edit-reason {
-  margin: 0 0 4px;
-  font-size: 12.5px;
-  line-height: 1.7;
+  margin: 0 0 5px;
+  font-size: 14px;
+  line-height: 1.75;
   color: var(--color-text-primary);
 }
 
 .cp__edit-line {
   margin: 0;
-  font-size: 12px;
-  line-height: 1.7;
+  font-size: 13px;
+  line-height: 1.75;
   color: var(--color-text-secondary);
 }
 
 .cp__edit-suggested {
-  margin: 4px 0 0;
-  font-size: 12.5px;
-  line-height: 1.7;
+  margin: 5px 0 0;
+  font-size: 14px;
+  line-height: 1.75;
   color: #1f9d55;
 }
 
@@ -614,7 +627,7 @@ function exitPipeline() {
 }
 
 .cp__apply-text {
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--color-text-secondary);
 }
 

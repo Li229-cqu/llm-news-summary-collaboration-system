@@ -294,7 +294,7 @@ watch(() => [route.query.contentId, route.query.contentType], () => {
 
 /* 编排模式：子任务 + 生成参数两块并排竖排，需要更宽一点 */
 .ai-shell__side--pipeline {
-  width: 302px;
+  width: 312px;
 }
 
 .ai-shell__main {
