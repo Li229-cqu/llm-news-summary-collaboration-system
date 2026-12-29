@@ -182,7 +182,9 @@ def list_flows(content_type_id: Optional[int] = None) -> list[dict[str, Any]]:
     where = ["scope <> 'adhoc'"]
     params: list[Any] = []
     if content_type_id:
-        where.append("content_type_id = %s")
+        # 按内容类型查询时，同时保留通用流程（content_type_id 为空）作为兜底，
+        # 保证论文 / 小说等没有专属流程的类型也能回退到通用流程。
+        where.append("(content_type_id = %s OR content_type_id IS NULL)")
         params.append(content_type_id)
 
     rows = execute_query(
@@ -312,6 +314,24 @@ def _level_map(nodes: list[dict[str, Any]]) -> dict[str, int]:
     return levels
 
 
+def _blocks_text(content_id: int) -> str:
+    """拼接论文结构化正文块（文本块 block_type 1/2），作为 content 字段缺失时的兜底正文。"""
+    rows = execute_query(
+        """
+        SELECT text
+        FROM content_block
+        WHERE content_id = %s AND block_type IN (1, 2)
+        ORDER BY seq ASC, id ASC
+        """,
+        (content_id,),
+    )
+    return "\n".join(
+        str(row.get("text") or "").strip()
+        for row in rows
+        if str(row.get("text") or "").strip()
+    )
+
+
 def _load_content(content_id: int) -> dict[str, Any]:
     row = execute_one(
         """
@@ -323,6 +343,14 @@ def _load_content(content_id: int) -> dict[str, Any]:
     )
     if not row:
         raise ContentNotFound("内容不存在")
+
+    # 部分内容（尤其论文）正文另存于 content_block；当 content 字段为空或过短时，
+    # 回退拼接结构化文本块，保证编排节点能拿到全文而不是标题/摘要。
+    content_text = str(row.get("content") or "").strip()
+    if len(content_text) < 50:
+        blocks_text = _blocks_text(content_id).strip()
+        if len(blocks_text) > len(content_text):
+            row["content"] = blocks_text
     return row
 
 
