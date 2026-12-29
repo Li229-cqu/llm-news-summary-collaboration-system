@@ -4,6 +4,15 @@ import { ArrowDown, Clock } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { useAIDraftStore } from '@/stores/aiDraft'
 
+withDefaults(defineProps<{
+  /** 面板标题，编排模式下改成「生成参数」 */
+  title?: string
+  /** 紧凑模式：作为侧栏第二块使用，标题更小、留白更少 */
+  compact?: boolean
+  /** 标题下方的补充说明 */
+  hint?: string
+}>(), { title: '参数选择', compact: false, hint: '' })
+
 const emit = defineEmits<{ (e: 'navigate', target: 'history' | 'input'): void }>()
 const aiDraft = useAIDraftStore()
 
@@ -32,8 +41,9 @@ function resetAll() { aiDraft.resetParams(); ElMessage.success('已恢复默认�
 </script>
 
 <template>
-  <div class="ps">
-    <div class="ps__title">参数选择</div>
+  <div class="ps" :class="{ 'ps--compact': compact }">
+    <div class="ps__title">{{ title }}</div>
+    <div v-if="hint" class="ps__hint">{{ hint }}</div>
 
     <div v-for="(opts, key) in OPTS" :key="key" class="ps__section" :class="{ 'is-open': openKey === key }">
       <button class="ps__trigger" @click="toggle(key)">
@@ -106,4 +116,26 @@ function resetAll() { aiDraft.resetParams(); ElMessage.success('已恢复默认�
   cursor: pointer; transition: all .15s;
 }
 .ps__history-btn:hover { background: var(--color-primary-light); }
+
+.ps__hint {
+  padding: 8px 20px 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+}
+
+/* 编排模式下的第二块面板：标题变细、留白收紧，避免把主操作挤出视野 */
+.ps--compact { border-top: 1px solid var(--color-primary-light); padding-top: 4px; }
+.ps--compact .ps__title {
+  padding: 14px 20px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  letter-spacing: 0.4px;
+}
+.ps--compact .ps__trigger { padding: 10px 20px; font-size: 13px; }
+.ps--compact .ps__options { padding: 0 20px 8px; }
+.ps--compact .ps__footer { padding: 10px 20px; }
+.ps--compact .ps__history { padding: 0 20px 14px; }
+.ps--compact .ps__history-btn { padding: 8px; font-size: 13px; }
 </style>

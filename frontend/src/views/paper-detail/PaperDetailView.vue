@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <main class="paper-detail-page">
     <el-skeleton v-if="loading" animated :rows="12" />
 
@@ -30,8 +30,8 @@
             </button>
             <div class="paper-detail-card__header-actions">
               <ShareButton target-selector=".paper-detail-main" :title="paper.title" />
-              <button class="ai-gen-btn" type="button" @click="goToAiGenerate">
-                用 AI 生成标题和摘要
+              <button class="ai-gen-btn" type="button" @click="goToPipeline">
+                AI 处理
               </button>
             </div>
           </div>
@@ -128,6 +128,10 @@
             />
 
             <div class="paper-detail-content__body">
+              <AiSummaryPanel
+                :summary-short="paper.summary_short"
+                :summary-long="paper.summary_long"
+              />
               <template v-if="paper.blocks.length">
                 <template v-for="block in paper.blocks" :key="block.id">
                   <h2 v-if="block.block_type === 1" class="paper-block-heading">{{ block.text }}</h2>
@@ -225,9 +229,9 @@ import {
   unlikeNews,
 } from '@/api/interaction'
 import { useUserStore } from '@/stores/user'
-import { useAIDraftStore } from '@/stores/aiDraft'
 import NewsMeta from '@/components/news/NewsMeta.vue'
 import NewsAudioPlayer from '@/components/news/NewsAudioPlayer.vue'
+import AiSummaryPanel from '@/components/content/AiSummaryPanel.vue'
 import LikeButton from '@/components/interaction/LikeButton.vue'
 import FavoriteButton from '@/components/interaction/FavoriteButton.vue'
 import ShareButton from '@/components/interaction/ShareButton.vue'
@@ -245,7 +249,6 @@ type ActionType = 'like' | 'unlike' | 'favorite' | 'unfavorite' | ''
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
-const aiDraft = useAIDraftStore()
 
 const paper = ref<PaperDetail | null>(null)
 const comments = ref<RichCommentItemData[]>([])
@@ -391,39 +394,22 @@ function requireLogin() {
   return false
 }
 
-function goToAiGenerate() {
-  if (!plainText.value.trim()) {
-    ElMessage.warning('当前论文正文为空，无法导入 AI 生成')
-    return
-  }
+function goToPipeline() {
   if (!paper.value) return
 
-  aiDraft.setFromNews({
-    id: paper.value.id,
-    title: paper.value.title,
-    content: plainText.value,
-  })
-
   sessionStorage.setItem(
-    'ai_draft_from_news',
+    'ai_pipeline_content',
     JSON.stringify({
-      source: 'news',
-      news_id: paper.value.id,
+      id: paper.value.id,
       title: paper.value.title,
-      summary: paper.value.abstract || paper.value.summary,
-      content: plainText.value,
-      category_name: paper.value.language === 'zh' ? '中文论文' : '英文论文',
-      source_name: paper.value.journal || paper.value.source,
-      publish_time: paper.value.publish_time,
+      url: `/papers/${paper.value.id}`,
+      contentTypeId: 2,
     }),
   )
 
   router.push({
     path: '/ai-generate',
-    query: {
-      source: 'news',
-      newsId: paper.value.id,
-    },
+    query: { contentId: String(paper.value.id), contentType: '2' },
   })
 }
 

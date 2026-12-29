@@ -12,6 +12,12 @@
       <el-tag v-for="tag in displayTags" :key="tag" size="small" type="info" effect="light">{{ tag }}</el-tag>
     </div>
 
+    <!-- AI 摘要：长短分两段，只有跑过编排才有值 -->
+    <AiSummaryPanel
+      :summary-short="news.summary_short"
+      :summary-long="news.summary_long"
+    />
+
     <!-- 封面图 -->
     <img
       v-if="news.cover_image && !imageFailed"
@@ -33,12 +39,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import NewsAudioPlayer from './NewsAudioPlayer.vue'
+import AiSummaryPanel from '@/components/content/AiSummaryPanel.vue'
 import type { SpeechSegment } from '@/composables/useSpeech'
 import { displayCategoryName } from '@/utils/displayText'
 
 export interface NewsDetailContentItem {
   title: string
   summary: string
+  summary_short?: string
+  summary_long?: string
   content: string
   cover_image?: string
   view_count?: number

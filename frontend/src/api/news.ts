@@ -14,6 +14,10 @@ export interface NewsItem {
   id: number
   title: string
   summary: string
+  /** AI 生成的短摘要（约 50 字），未跑过编排时为空 */
+  summary_short?: string
+  /** AI 生成长摘要（约 300-500 字），未跑过编排时为空 */
+  summary_long?: string
   cover_image: string
   category_id: number
   category_name: string

@@ -17,6 +17,10 @@ export interface PaperItem {
   id: number
   title: string
   summary: string
+  /** AI 生成短摘要，未跑编排时为空 */
+  summary_short?: string
+  /** AI 生成长摘要，未跑编排时为空 */
+  summary_long?: string
   abstract: string
   authors: string[]
   author: string
@@ -131,6 +135,10 @@ export interface NovelChapterItem {
   chapter_count: number
   char_count: number
   summary: string
+  /** AI 生成短摘要，未跑编排时为空 */
+  summary_short?: string
+  /** AI 生成长摘要，未跑编排时为空 */
+  summary_long?: string
   publish_time: string
   view_count: number
   like_count: number

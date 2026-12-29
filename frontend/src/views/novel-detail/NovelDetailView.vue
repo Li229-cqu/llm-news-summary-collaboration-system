@@ -30,6 +30,7 @@
             </button>
             <div class="novel-detail-card__header-actions">
               <ShareButton target-selector=".novel-detail-main" :title="novel.chapter_title" />
+              <el-button size="small" @click="goToPipeline">AI 处理</el-button>
               <el-button size="small" @click="catalogVisible = true">
                 目录（{{ novel.catalog.length }} 回）
               </el-button>
@@ -65,6 +66,12 @@
           </header>
 
           <NewsAudioPlayer :segments="speechSegments" />
+
+          <!-- AI 摘要：本回长短摘要，跑过编排才有值 -->
+          <AiSummaryPanel
+            :summary-short="novel.summary_short"
+            :summary-long="novel.summary_long"
+          />
 
           <!-- 正文：按段落渲染，首行缩进 + 两端对齐 -->
           <article class="novel-reading">
@@ -197,6 +204,7 @@ import {
 } from '@/api/interaction'
 import { useUserStore } from '@/stores/user'
 import NewsAudioPlayer from '@/components/news/NewsAudioPlayer.vue'
+import AiSummaryPanel from '@/components/content/AiSummaryPanel.vue'
 import LikeButton from '@/components/interaction/LikeButton.vue'
 import FavoriteButton from '@/components/interaction/FavoriteButton.vue'
 import ShareButton from '@/components/interaction/ShareButton.vue'
@@ -312,6 +320,25 @@ async function loadDetail() {
   } finally {
     loading.value = false
   }
+}
+
+function goToPipeline() {
+  if (!novel.value) return
+
+  sessionStorage.setItem(
+    'ai_pipeline_content',
+    JSON.stringify({
+      id: novel.value.id,
+      title: `${novel.value.book_title} ${novel.value.chapter_label} ${novel.value.chapter_title}`,
+      url: `/novels/${novel.value.id}`,
+      contentTypeId: 5,
+    }),
+  )
+
+  router.push({
+    path: '/ai-generate',
+    query: { contentId: String(novel.value.id), contentType: '5' },
+  })
 }
 
 function goBack() {

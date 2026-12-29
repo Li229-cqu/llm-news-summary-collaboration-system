@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <main class="news-detail-page" :class="{ 'timeline-news-detail-mode': isFromTimeline }">
     <el-skeleton v-if="loading" animated :rows="10" />
 
@@ -30,7 +30,7 @@
             </button>
             <div v-if="!isFromTimeline" class="news-detail-card__header-actions">
               <ShareButton target-selector=".news-detail-main" :title="newsDetail?.title || ''" />
-              <button class="ai-gen-btn" @click="goToAiGenerate">用 AI 生成标题和摘要</button>
+              <button class="ai-gen-btn" @click="goToPipeline">AI 处理</button>
             </div>
           </div>
 
@@ -125,7 +125,6 @@ import {
   unlikeNews,
 } from '@/api/interaction'
 import { useUserStore } from '@/stores/user'
-import { useAIDraftStore } from '@/stores/aiDraft'
 import NewsMeta from '@/components/news/NewsMeta.vue'
 import NewsDetailContent from '@/components/news/NewsDetailContent.vue'
 import NewsDetailSidePanel from '@/components/news/NewsDetailSidePanel.vue'
@@ -146,7 +145,6 @@ type ActionType = 'like' | 'unlike' | 'favorite' | 'unfavorite' | 'comment-like'
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
-const aiDraft = useAIDraftStore()
 
 type NewsDetailWithTopic = NewsDetail & { topic_id?: number | null }
 
@@ -280,38 +278,22 @@ function requireLogin() {
   return false
 }
 
-function goToAiGenerate() {
-  if (!newsDetail.value?.content?.trim()) {
-    ElMessage.warning('当前新闻正文为空，无法导入 AI 生成')
-    return
-  }
-
-  aiDraft.setFromNews({
-    id: newsDetail.value.id,
-    title: newsDetail.value.title,
-    content: newsDetail.value.content,
-  })
+function goToPipeline() {
+  if (!newsDetail.value) return
 
   sessionStorage.setItem(
-    'ai_draft_from_news',
+    'ai_pipeline_content',
     JSON.stringify({
-      source: 'news',
-      news_id: newsDetail.value.id,
+      id: newsDetail.value.id,
       title: newsDetail.value.title,
-      summary: newsDetail.value.summary,
-      content: newsDetail.value.content,
-      category_name: newsDetail.value.category_name,
-      source_name: newsDetail.value.source,
-      publish_time: newsDetail.value.publish_time,
+      url: `/news/${newsDetail.value.id}`,
+      contentTypeId: 1,
     }),
   )
 
   router.push({
     path: '/ai-generate',
-    query: {
-      source: 'news',
-      newsId: newsDetail.value.id,
-    },
+    query: { contentId: String(newsDetail.value.id), contentType: '1' },
   })
 }
 

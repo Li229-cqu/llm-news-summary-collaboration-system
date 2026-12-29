@@ -5,12 +5,16 @@ import AIInputPanel from '@/components/ai/AIInputPanel.vue'
 import AIParamPanel from '@/components/ai/AIParamPanel.vue'
 import AIGenerateHistory from '@/components/ai/AIGenerateHistory.vue'
 import AIGenerateAgentPanel from '@/components/agent/AIGenerateAgentPanel.vue'
+import PipelineTaskPanel from '@/components/ai/PipelineTaskPanel.vue'
+import ContentPipelinePanel from '@/components/ai/ContentPipelinePanel.vue'
 import type { AIGenerateResponse } from '@/api/ai'
 import { useAIDraftStore } from '@/stores/aiDraft'
 import { useNewsEditorAgentStore } from '@/stores/newsEditorAgent'
+import { useContentPipelineStore } from '@/stores/contentPipeline'
 
 const aiDraft = useAIDraftStore()
 const agentStore = useNewsEditorAgentStore()
+const pipeline = useContentPipelineStore()
 const route = useRoute()
 
 type PageState = 'input' | 'history-list' | 'history-detail'
@@ -149,8 +153,44 @@ function handleToggleInputCollapse() {
   inputCollapsed.value = !inputCollapsed.value
 }
 
+/** 编排模式下点「生成历史」先退出编排态，让主区回到历史列表。 */
+function handleSideNavigate(target: 'history' | 'input') {
+  if (pipeline.content) pipeline.reset()
+  navigateTo(target)
+}
+
+async function syncPipelineContent() {
+  const contentId = Number(String(route.query.contentId ?? '').trim())
+  if (!contentId) return
+  const contentTypeId = Number(String(route.query.contentType ?? '').trim()) || null
+
+  let title = ''
+  let url = ''
+  try {
+    const raw = sessionStorage.getItem('ai_pipeline_content')
+    if (raw) {
+      const parsed = JSON.parse(raw) as { id?: number; title?: string; url?: string; contentTypeId?: number }
+      if (Number(parsed.id) === contentId) {
+        title = parsed.title ?? ''
+        url = parsed.url ?? ''
+      }
+    }
+  } catch {
+    // 忽略格式异常的缓存
+  }
+
+  if (pipeline.content?.id === contentId && pipeline.content?.contentTypeId === contentTypeId) return
+  await pipeline.bindContent({
+    id: contentId,
+    contentTypeId,
+    title: title || `内容 #${contentId}`,
+    url,
+  })
+}
+
 onMounted(() => {
   syncDraftFromNewsRoute()
+  syncPipelineContent()
 })
 
 onUnmounted(() => {
@@ -161,17 +201,34 @@ onUnmounted(() => {
 watch(() => [route.query.source, route.query.newsId], () => {
   syncDraftFromNewsRoute()
 })
+
+watch(() => [route.query.contentId, route.query.contentType], () => {
+  syncPipelineContent()
+})
 </script>
 
 <template>
   <div class="ai-shell">
     <div class="ai-shell__frame">
-      <aside class="ai-shell__side">
-        <AIParamPanel @navigate="(t: 'history' | 'input') => navigateTo(t)" />
+      <aside class="ai-shell__side" :class="{ 'ai-shell__side--pipeline': !!pipeline.content }">
+        <template v-if="pipeline.content">
+          <PipelineTaskPanel />
+          <AIParamPanel
+            compact
+            title="生成参数"
+            hint="作用于「标题摘要生成」节点，勾选它再开始处理即生效。"
+            @navigate="handleSideNavigate"
+          />
+        </template>
+        <AIParamPanel v-else @navigate="handleSideNavigate" />
       </aside>
 
       <main class="ai-shell__main">
-        <template v-if="pageState === 'input'">
+        <template v-if="pipeline.content">
+          <ContentPipelinePanel />
+        </template>
+
+        <template v-else-if="pageState === 'input'">
           <section class="main-stack">
             <AIInputPanel
               :collapsed="inputCollapsed"
@@ -233,6 +290,11 @@ watch(() => [route.query.source, route.query.newsId], () => {
   border-right: 1px solid var(--color-primary-light);
   background: var(--color-bg-card);
   backdrop-filter: blur(10px);
+}
+
+/* 编排模式：子任务 + 生成参数两块并排竖排，需要更宽一点 */
+.ai-shell__side--pipeline {
+  width: 302px;
 }
 
 .ai-shell__main {
