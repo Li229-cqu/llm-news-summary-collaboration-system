@@ -40,6 +40,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '论文详情', requiresAuth: false },
       },
       {
+        path: 'novels/:id',
+        name: 'novel-detail',
+        component: () => import('@/views/novel-detail/NovelDetailView.vue'),
+        meta: { title: '小说阅读', requiresAuth: false },
+      },
+      {
         path: 'ai/title-summary',
         redirect: '/ai-generate',
       },

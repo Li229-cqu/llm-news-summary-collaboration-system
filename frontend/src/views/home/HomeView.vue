@@ -76,25 +76,81 @@
       </div>
     </section>
 
-    <!-- ===== 其他（豆瓣 / 知乎长文章）：由左侧侧边栏入口切换进入 ===== -->
-    <section v-else-if="activeFeed === 'other'" class="feed-panel">
-      <div class="section-header">
+    <!-- ===== 小说：章回体公版小说，由左侧侧边栏入口切换进入 ===== -->
+    <section v-else-if="activeFeed === 'novel'" class="feed-panel novel-panel">
+      <div class="section-header novel-panel__header">
         <div>
-          <h2 class="section-header__title">其他</h2>
-          <p class="section-header__desc">豆瓣、知乎长文章</p>
+          <h2 class="section-header__title">小说</h2>
+          <p class="section-header__desc">章回体公版小说 · 按回目录入，点击回目即可阅读</p>
         </div>
+        <span v-if="activeNovelBook" class="novel-panel__count">
+          {{ activeNovelBook.book_title }} · 共 {{ activeNovelBook.chapter_count }} 回 ·
+          {{ activeNovelBook.total_chars.toLocaleString() }} 字
+        </span>
       </div>
 
-      <!-- TODO 长文章数据接入点：爬取入库后在此渲染列表
-           <article v-for="item in articleList" :key="item.id" class="feed-item" @click="goToNews(item.id)">
-             <h3>{{ item.title }}</h3>
-             <p>{{ item.summary }}</p>
-             <div class="feed-item__meta">{{ item.source }} · {{ item.publish_time }}</div>
-           </article> -->
-      <div class="column-placeholder">
-        <span class="column-placeholder__icon">📚</span>
-        <span>暂无长文章数据</span>
-        <span class="column-placeholder__hint">数据入库后自动展示</span>
+      <!-- 书籍筛选：3 本书固定入口 -->
+      <div class="novel-books">
+        <button
+          v-for="book in novelBooks"
+          :key="book.book_key"
+          type="button"
+          class="novel-book-pill"
+          :class="{ 'is-active': book.book_key === novelBookKey }"
+          @click="selectNovelBook(book.book_key)"
+        >
+          <span class="novel-book-pill__cover" :class="novelAccentClass(book.book_key)">
+            {{ novelCoverChar(book.book_title) }}
+          </span>
+          <span class="novel-book-pill__text">
+            <span class="novel-book-pill__name">{{ book.book_title }}</span>
+            <span class="novel-book-pill__meta">{{ book.author }} · {{ book.chapter_count }} 回</span>
+          </span>
+        </button>
+      </div>
+
+      <div v-loading="loadingNovels" class="novel-panel__body">
+        <el-empty v-if="!loadingNovels && !novelList.length" description="暂无小说数据" />
+
+        <template v-else>
+          <article
+            v-for="item in novelList"
+            :key="item.id"
+            class="novel-card"
+            @click="openNovel(item)"
+          >
+            <span class="novel-card__cover" :class="novelAccentClass(item.book_key)">
+              {{ novelCoverChar(item.book_title) }}
+            </span>
+
+            <div class="novel-card__main">
+              <div class="novel-card__top">
+                <span class="novel-card__book">{{ item.book_title }}</span>
+                <span class="novel-card__chapter">{{ item.chapter_label }}</span>
+                <span class="novel-card__chars">{{ item.char_count.toLocaleString() }} 字</span>
+              </div>
+
+              <h3 class="novel-card__title">{{ item.chapter_title }}</h3>
+              <p class="novel-card__summary">{{ item.summary }}</p>
+
+              <div class="novel-card__footer">
+                <span>{{ item.author }}</span>
+                <span class="novel-card__progress">第 {{ item.chapter_no }} / {{ item.chapter_count }} 回</span>
+                <span class="novel-card__link">阅读本章 →</span>
+              </div>
+            </div>
+          </article>
+
+          <div class="load-more">
+            <button
+              class="load-more-btn"
+              :disabled="loadingNovels || !hasMoreNovels"
+              @click="loadNovels(false)"
+            >
+              {{ loadingNovels ? '加载中...' : hasMoreNovels ? '加载更多回目' : '没有更多了' }}
+            </button>
+          </div>
+        </template>
       </div>
     </section>
 
@@ -251,6 +307,12 @@ import {
 } from '@/api/news'
 import { getRecommendations } from '@/api/profile'
 import { getPaperList, type PaperItem, type PaperLanguage } from '@/api/content'
+import {
+  getNovelBooks,
+  getNovelChapters,
+  type NovelBook,
+  type NovelChapterItem,
+} from '@/api/content'
 import { useUserStore } from '@/stores/user'
 import { useHomeFeedStore } from '@/stores/homeFeed'
 import NewsList from '@/components/news/NewsList.vue'
@@ -284,6 +346,19 @@ const paperPage = ref(1)
 const paperTotal = ref(0)
 const paperPageSize = 12
 const hasMorePapers = computed(() => paperList.value.length < paperTotal.value)
+
+/** 小说：3 本书筛选 + 一条一回目 */
+const novelBooks = ref<NovelBook[]>([])
+const novelBookKey = ref('')
+const novelList = ref<NovelChapterItem[]>([])
+const loadingNovels = ref(false)
+const novelPage = ref(1)
+const novelTotal = ref(0)
+const novelPageSize = 20
+const hasMoreNovels = computed(() => novelList.value.length < novelTotal.value)
+const activeNovelBook = computed(
+  () => novelBooks.value.find((book) => book.book_key === novelBookKey.value) || null,
+)
 
 const activeCategoryId = computed(() => String(route.query.category_id ?? '').trim())
 /** 内容类型入口：空 = 新闻，'paper' = 学术论文，'other' = 长文章 */
@@ -754,6 +829,100 @@ function normalizePaperLanguage(value: unknown): PaperLanguage {
   return value === 'zh' || value === 'en' ? value : 'all'
 }
 
+/** 读取小说筛选参数（来自 URL，便于分享与后退还原） */
+function normalizeNovelBook(value: unknown): string {
+  return String(value ?? '').trim()
+}
+
+/** 加载小说书籍列表，并在未指定书籍时默认选中第一本 */
+async function loadNovelBooks(): Promise<void> {
+  try {
+    novelBooks.value = await getNovelBooks()
+  } catch (error) {
+    novelBooks.value = []
+    ElMessage.error(error instanceof Error ? error.message : '获取小说书单失败')
+  }
+}
+
+/** 加载小说回目；reset=true 时回到第一页并替换列表 */
+async function loadNovels(reset = false): Promise<void> {
+  if (loadingNovels.value) return
+
+  if (reset) {
+    novelPage.value = 1
+  } else if (novelList.value.length > 0) {
+    novelPage.value += 1
+  }
+
+  const requestPage = novelPage.value
+  loadingNovels.value = true
+  try {
+    const data = await getNovelChapters({
+      book: novelBookKey.value,
+      page: requestPage,
+      page_size: novelPageSize,
+    })
+    novelList.value = reset || requestPage === 1
+      ? data.list
+      : [...novelList.value, ...data.list]
+    novelTotal.value = data.total
+  } catch (error) {
+    if (reset || requestPage === 1) {
+      novelList.value = []
+      novelTotal.value = 0
+    } else {
+      novelPage.value = requestPage - 1
+    }
+    ElMessage.error(error instanceof Error ? error.message : '获取小说列表失败')
+  } finally {
+    loadingNovels.value = false
+  }
+}
+
+/** 进入小说入口：先取书单，再按当前选中书加载回目 */
+async function enterNovelFeed(): Promise<void> {
+  await loadNovelBooks()
+  const fromQuery = normalizeNovelBook(route.query.novel_book)
+  const fallback = novelBooks.value[0]?.book_key ?? ''
+  novelBookKey.value = fromQuery || fallback
+  await loadNovels(true)
+}
+
+/** 切换书籍筛选，并把选择同步到 URL */
+async function selectNovelBook(bookKey: string): Promise<void> {
+  if (novelBookKey.value === bookKey) return
+  novelBookKey.value = bookKey
+
+  const query = { ...route.query }
+  if (bookKey) {
+    query.novel_book = bookKey
+  } else {
+    delete query.novel_book
+  }
+  await router.replace({ query })
+
+  await loadNovels(true)
+}
+
+/** 书籍封面兜底：没有封面图时用书名首字做色块 */
+function novelCoverChar(bookTitle: string): string {
+  return (bookTitle || '书').trim().charAt(0)
+}
+
+/** 3 本书固定 3 个色系，保证同一本书在列表和详情页颜色一致 */
+function novelAccentClass(bookKey: string): string {
+  const palette: Record<string, string> = {
+    'shuihu-zhuan': 'is-shuihu',
+    niehaihua: 'is-niehaihua',
+    'laocan-youji': 'is-laocan',
+  }
+  return palette[bookKey] ?? 'is-default'
+}
+
+function openNovel(item: NovelChapterItem): void {
+  router.push(`/novels/${item.id}`)
+}
+
 /** 跳转新闻详情 */
 function goToNews(id: number | string): void {
   router.push(`/news/${id}`)
@@ -777,6 +946,8 @@ onMounted(async () => {
   if (activeFeed.value === 'paper') {
     paperLanguage.value = normalizePaperLanguage(route.query.paper_lang)
     await loadPapers(true)
+  } else if (activeFeed.value === 'novel') {
+    await enterNovelFeed()
   } else if (!activeFeed.value) {
     await loadNews()
     await loadHotNews(activeCategoryId.value || undefined)
@@ -790,6 +961,10 @@ watch(
     if (feed === 'paper') {
       paperLanguage.value = normalizePaperLanguage(route.query.paper_lang)
       await loadPapers(true)
+      return
+    }
+    if (feed === 'novel') {
+      await enterNovelFeed()
       return
     }
     if (!feed) {
@@ -810,6 +985,18 @@ watch(
     if (activeFeed.value === 'paper') {
       await loadPapers(true)
     }
+  },
+)
+
+// 浏览器前进/后退导致书籍筛选变化时同步并重新加载
+watch(
+  () => route.query.novel_book,
+  async () => {
+    if (activeFeed.value !== 'novel') return
+    const nextBook = normalizeNovelBook(route.query.novel_book) || novelBooks.value[0]?.book_key || ''
+    if (nextBook === novelBookKey.value) return
+    novelBookKey.value = nextBook
+    await loadNovels(true)
   },
 )
 
@@ -937,6 +1124,205 @@ onBeforeUnmount(() => {
 
 .paper-panel__body {
   min-height: 320px;
+}
+
+/* ===== 小说面板 ===== */
+.novel-panel__header {
+  align-items: flex-start;
+}
+
+.novel-panel__count {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.novel-books {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 2px 0 18px;
+}
+
+.novel-book-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px 8px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-bg-card);
+  cursor: pointer;
+  transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease;
+}
+
+.novel-book-pill:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--color-primary) 30%, var(--color-border));
+}
+
+.novel-book-pill.is-active {
+  border-color: var(--color-primary);
+  box-shadow: 0 6px 18px rgb(15 23 42 / 8%);
+}
+
+.novel-book-pill__cover {
+  width: 32px;
+  height: 42px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.novel-book-pill__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+}
+
+.novel-book-pill__name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.novel-book-pill__meta {
+  font-size: 11px;
+  color: var(--color-text-secondary);
+}
+
+.novel-panel__body {
+  min-height: 320px;
+}
+
+.novel-card {
+  display: flex;
+  gap: 16px;
+  margin-bottom: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: var(--color-bg);
+  cursor: pointer;
+  transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease;
+}
+
+.novel-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--color-primary) 38%, var(--color-border));
+  box-shadow: 0 10px 28px rgb(15 23 42 / 8%);
+}
+
+.novel-card__cover {
+  flex: 0 0 56px;
+  width: 56px;
+  height: 76px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.novel-card__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.novel-card__top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.novel-card__book {
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.novel-card__chapter {
+  color: var(--color-text-secondary);
+}
+
+.novel-card__chars {
+  margin-left: auto;
+  color: var(--color-text-secondary);
+}
+
+.novel-card__title {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--color-text-primary);
+}
+
+.novel-card__summary {
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--color-text-secondary);
+  text-indent: 0;
+  text-align: left;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.novel-card__footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.novel-card__link {
+  margin-left: auto;
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+/* 3 本书固定色系，列表与详情页保持一致 */
+.is-shuihu {
+  background: linear-gradient(160deg, #b8462c, #7d2114);
+}
+
+.is-niehaihua {
+  background: linear-gradient(160deg, #3f6396, #243c60);
+}
+
+.is-laocan {
+  background: linear-gradient(160deg, #5c7d52, #35502e);
+}
+
+.is-default {
+  background: linear-gradient(160deg, #6b7280, #414852);
+}
+
+@media (max-width: 640px) {
+  .novel-card {
+    padding: 14px 16px;
+    gap: 12px;
+  }
+
+  .novel-card__cover {
+    flex-basis: 44px;
+    width: 44px;
+    height: 60px;
+    font-size: 20px;
+  }
 }
 
 .paper-card {

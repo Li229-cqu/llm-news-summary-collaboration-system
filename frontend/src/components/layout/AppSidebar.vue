@@ -56,8 +56,9 @@ async function loadCategories() {
   loadingCategories.value = true
   try {
     const data = await getNewsCategories()
+    // 小说已独立为单独入口，不再出现在新闻分类里
     const enabledCategories = data
-      .filter((item) => item.status === 1)
+      .filter((item) => item.status === 1 && item.code !== 'novel')
       .sort((a, b) => a.sort - b.sort || a.id - b.id)
       .map(normalizeCategory)
 
@@ -99,8 +100,8 @@ function selectCategory(categoryId: string) {
   })
 }
 
-/** 论文 / 其他：切换右侧主区域展示内容 */
-function selectFeed(feed: 'paper' | 'other') {
+/** 论文 / 小说：切换右侧主区域展示内容 */
+function selectFeed(feed: 'paper' | 'novel') {
   router.push({
     path: '/home',
     query: { feed },
@@ -207,7 +208,7 @@ onMounted(loadCategories)
       </el-menu-item>
     </el-menu>
 
-    <!-- 内容类型入口：论文 / 其他（点击后右侧主区域切换展示） -->
+    <!-- 内容类型入口：论文 / 小说（点击后右侧主区域切换展示） -->
     <div class="app-sidebar__timeline">
       <button
         class="app-sidebar__timeline-trigger"
@@ -225,14 +226,14 @@ onMounted(loadCategories)
 
       <button
         class="app-sidebar__timeline-trigger"
-        :class="{ 'is-active': activeFeed === 'other' }"
+        :class="{ 'is-active': activeFeed === 'novel' }"
         type="button"
-        @click="selectFeed('other')"
+        @click="selectFeed('novel')"
       >
         <span class="app-sidebar__dot" aria-hidden="true"></span>
         <div class="app-sidebar__timeline-text">
-          <span class="app-sidebar__timeline-name">其他</span>
-          <span class="app-sidebar__timeline-desc">豆瓣、知乎长文章</span>
+          <span class="app-sidebar__timeline-name">小说</span>
+          <span class="app-sidebar__timeline-desc">章回体公版小说</span>
         </div>
         <span class="app-sidebar__timeline-arrow">→</span>
       </button>

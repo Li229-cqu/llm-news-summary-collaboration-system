@@ -138,11 +138,12 @@ def _format_hot_row(row: dict[str, Any], rank: int) -> dict[str, Any]:
 
 
 def _db_categories() -> list[dict[str, Any]]:
+    # 小说连载已独立为首页第三个入口，不再出现在新闻分类里
     rows = execute_query(
         """
         SELECT id, name, code, sort, status
         FROM content_category
-        WHERE status = 1
+        WHERE status = 1 AND COALESCE(code, '') <> 'novel'
         ORDER BY sort ASC, id ASC
         """
     )
@@ -154,7 +155,8 @@ def _db_news_filters(
     category_id: Optional[int] = None,
     keyword: Optional[str] = None,
 ) -> tuple[str, list[Any]]:
-    clauses = ["n.status = 1"]
+    # 排除小说连载（content_type_id = 5），它由首页独立入口展示
+    clauses = ["n.status = 1", "(n.content_type_id IS NULL OR n.content_type_id <> 5)"]
     params: list[Any] = []
 
     normalized_category = (category or "").strip()
@@ -333,7 +335,8 @@ def _db_hot_news(limit: int = 10, category_id: Optional[int] = None) -> list[dic
     if normalized_limit == 0:
         return []
 
-    base_where = "n.status = 1"
+    # 热榜同样是新闻口径，排除小说连载
+    base_where = "n.status = 1 AND (n.content_type_id IS NULL OR n.content_type_id <> 5)"
     cat_where = "AND n.category_id = %s" if category_id is not None else ""
     base_params = [category_id] if category_id is not None else []
 
@@ -654,7 +657,7 @@ def search_news(
     if title_only:
         normalized_page = max(page, 1)
         normalized_page_size = max(page_size, 1)
-        where_sql = "n.status = 1 AND n.title LIKE %s"
+        where_sql = "n.status = 1 AND (n.content_type_id IS NULL OR n.content_type_id <> 5) AND n.title LIKE %s"
         like_value = f"%{keyword.strip()}%"
         total_row = execute_one(
             f"""
