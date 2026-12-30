@@ -4,6 +4,8 @@ import copy
 import json
 import logging
 import os
+import sys
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -131,11 +133,16 @@ from app.modules.admin.schema import (
     AdminReviewProcessed,
     AdminRankingSummary,
     AdminContentOverviewItem,
+    AdminContentSourceItem,
+    AdminContentSourceListResponse,
+    AdminContentSourceStatusRequest,
+    AdminContentSourceActionResult,
 )
 
 logger = logging.getLogger(__name__)
 
-AI_SERVICE_ENV_PATH = Path(__file__).resolve().parents[4] / "ai-service" / ".env"
+PROJECT_ROOT = Path(__file__).resolve().parents[4]
+AI_SERVICE_ENV_PATH = PROJECT_ROOT / "ai-service" / ".env"
 load_dotenv(AI_SERVICE_ENV_PATH)
 
 SENSITIVE_CONFIG_KEY_PARTS = ('api_key', 'secret_key', 'token')
@@ -4628,4 +4635,137 @@ def get_admin_analytics_content_overview(
     return AdminAnalyticsContentOverviewResponse(
         items=items, total=total, page=normalized_page, page_size=normalized_page_size,
     ).model_dump()
+
+
+# ── 内容源（content_source）─────────────────────────────────────
+
+_crawl_lock = threading.Lock()
+_crawl_running: set[int] = set()
+
+
+def _load_crawler_base():
+    """加载 scripts/crawlers/base.py 这个薄约定模块。"""
+    if str(PROJECT_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJECT_ROOT))
+    from scripts.crawlers import base as crawler_base
+
+    return crawler_base
+
+
+def get_content_sources() -> AdminContentSourceListResponse:
+    """后台内容源列表（读 content_source）。"""
+    rows = execute_query(
+        """
+        SELECT id, name, source_type, adapter_key, content_type_id,
+               cron_expr, enabled, last_crawl_at, last_crawl_status, last_error
+        FROM content_source
+        ORDER BY id ASC
+        """
+    )
+    crawler_base = _load_crawler_base()
+    crawler_base.discover_adapters()
+
+    items = [
+        AdminContentSourceItem(
+            id=int(row['id']),
+            name=str(row.get('name') or ''),
+            source_type=str(row.get('source_type') or ''),
+            adapter_key=str(row.get('adapter_key') or ''),
+            content_type_id=int(row['content_type_id']) if row.get('content_type_id') else None,
+            enabled=bool(row.get('enabled')),
+            adapter_ready=str(row.get('adapter_key') or '') in crawler_base.ADAPTER_REGISTRY,
+            cron_expr=str(row.get('cron_expr') or ''),
+            last_crawl_at=format_datetime(row.get('last_crawl_at')) or None,
+            last_crawl_status=str(row.get('last_crawl_status') or ''),
+            last_error=str(row.get('last_error') or ''),
+        )
+        for row in rows
+    ]
+    return AdminContentSourceListResponse(items=items, total=len(items))
+
+
+def update_content_source_status(
+    source_id: int, request: AdminContentSourceStatusRequest,
+) -> AdminContentSourceActionResult:
+    """启用 / 停用一个内容源。"""
+    if not execute_one('SELECT id FROM content_source WHERE id = %s', [source_id]):
+        raise AppException(code=404, message='内容源不存在')
+
+    execute_update(
+        'UPDATE content_source SET enabled = %s WHERE id = %s',
+        [1 if request.enabled else 0, source_id],
+    )
+    return AdminContentSourceActionResult(id=source_id, enabled=request.enabled, status='updated')
+
+
+def crawl_content_source(source_id: int) -> AdminContentSourceActionResult:
+    """立即抓取一次（后台线程执行，接口立即返回 running）。
+
+    按 adapter_key 找 scripts/crawlers 下注册的适配器执行，抓完回写
+    content_source.last_crawl_at / last_crawl_status / last_error。
+    """
+    source = execute_one('SELECT * FROM content_source WHERE id = %s', [source_id])
+    if not source:
+        raise AppException(code=404, message='内容源不存在')
+
+    crawler_base = _load_crawler_base()
+    crawler_base.discover_adapters()
+
+    adapter_key = str(source.get('adapter_key') or '')
+    if adapter_key not in crawler_base.ADAPTER_REGISTRY:
+        raise AppException(code=400, message=f'适配器未实现: {adapter_key}')
+
+    with _crawl_lock:
+        if source_id in _crawl_running:
+            raise AppException(code=400, message='该内容源正在抓取中')
+        _crawl_running.add(source_id)
+
+    execute_update(
+        "UPDATE content_source SET last_crawl_status = 'running', last_error = '' WHERE id = %s",
+        [source_id],
+    )
+    threading.Thread(
+        target=_run_crawl_task,
+        args=(source_id, source, adapter_key),
+        daemon=True,
+    ).start()
+
+    return AdminContentSourceActionResult(
+        id=source_id,
+        enabled=bool(source.get('enabled')),
+        status='running',
+    )
+
+
+def _run_crawl_task(source_id: int, source: dict, adapter_key: str) -> None:
+    """抓取线程体：跑适配器并回写结果。"""
+    run_status = 'success'
+    error_message = ''
+    try:
+        stats = _load_crawler_base().run_source(source)
+        if int(stats.get('failed') or 0) > 0:
+            run_status = 'partial'
+        logger.info(
+            '内容源抓取完成: %s(%s) 新增=%d 更新=%d 跳过=%d 失败=%d',
+            source.get('name'), adapter_key,
+            int(stats.get('inserted') or 0), int(stats.get('updated') or 0),
+            int(stats.get('skipped') or 0), int(stats.get('failed') or 0),
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('内容源抓取失败: %s', source.get('name'))
+        run_status = 'failed'
+        error_message = str(exc)
+    finally:
+        with _crawl_lock:
+            _crawl_running.discard(source_id)
+
+    finished_at = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    execute_update(
+        """
+        UPDATE content_source
+        SET last_crawl_at = %s, last_crawl_status = %s, last_error = %s
+        WHERE id = %s
+        """,
+        [finished_at, run_status, error_message[:500], source_id],
+    )
 

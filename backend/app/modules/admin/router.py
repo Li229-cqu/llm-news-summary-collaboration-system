@@ -81,6 +81,10 @@ from app.modules.admin.schema import (
     AdminAnalyticsAiRiskResponse,
     AdminAnalyticsReviewSummaryResponse,
     AdminAnalyticsContentOverviewResponse,
+    # 内容源
+    AdminContentSourceListResponse,
+    AdminContentSourceStatusRequest,
+    AdminContentSourceActionResult,
 )
 from app.modules.admin.service import (
     get_dashboard,
@@ -163,6 +167,10 @@ from app.modules.admin.service import (
     get_admin_analytics_ai_risk,
     get_admin_analytics_review_summary,
     get_admin_analytics_content_overview,
+    # 内容源
+    get_content_sources,
+    update_content_source_status,
+    crawl_content_source,
 )
 from app.modules.auth.schema import UserInfo
 
@@ -1073,4 +1081,37 @@ async def admin_timeline_delete_cache_endpoint(
     topic_id: int, _: UserInfo = Depends(require_editor_or_admin),
 ) -> ApiResponse[AdminTimelineActionResult]:
     data = admin_timeline_delete_cache(topic_id)
+    return success_response(data)
+
+
+# ── 内容源（content_source）─────────────────────────────────────
+
+
+@router.get('/content-sources', response_model=ApiResponse[AdminContentSourceListResponse])
+async def admin_content_source_list(
+    _: UserInfo = Depends(require_admin),
+) -> ApiResponse[AdminContentSourceListResponse]:
+    """后台内容源列表。"""
+    data = get_content_sources()
+    return success_response(data)
+
+
+@router.post('/content-sources/{source_id}/status', response_model=ApiResponse[AdminContentSourceActionResult])
+async def admin_content_source_status(
+    source_id: int,
+    request: AdminContentSourceStatusRequest = Body(...),
+    _: UserInfo = Depends(require_admin),
+) -> ApiResponse[AdminContentSourceActionResult]:
+    """启用 / 停用一个内容源。"""
+    data = update_content_source_status(source_id, request)
+    return success_response(data)
+
+
+@router.post('/content-sources/{source_id}/crawl', response_model=ApiResponse[AdminContentSourceActionResult])
+async def admin_content_source_crawl(
+    source_id: int,
+    _: UserInfo = Depends(require_admin),
+) -> ApiResponse[AdminContentSourceActionResult]:
+    """立即抓取一次。"""
+    data = crawl_content_source(source_id)
     return success_response(data)

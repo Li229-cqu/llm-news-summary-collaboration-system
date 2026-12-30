@@ -1624,3 +1624,48 @@ export async function setPromptTemplateDefault(templateId: number): Promise<{ ok
   return request.post(`/api/admin/prompt-templates/${templateId}/default`)
 }
 
+// ── 内容源 ──────────────────────────────────────────────────────
+
+export interface AdminContentSourceItem {
+  id: number
+  name: string
+  source_type: string
+  adapter_key: string
+  content_type_id: number | null
+  enabled: boolean
+  adapter_ready: boolean
+  cron_expr: string
+  last_crawl_at: string | null
+  last_crawl_status: string
+  last_error: string
+}
+
+export interface AdminContentSourceListResponse {
+  items: AdminContentSourceItem[]
+  total: number
+}
+
+export interface AdminContentSourceActionResult {
+  id: number
+  enabled: boolean | null
+  status: string
+  inserted: number
+  updated: number
+  skipped: number
+  failed: number
+  message: string
+  last_crawl_at: string | null
+}
+
+export async function getAdminContentSources(): Promise<AdminContentSourceListResponse> {
+  return request.get('/api/admin/content-sources')
+}
+
+export async function updateAdminContentSourceStatus(id: number, enabled: boolean): Promise<AdminContentSourceActionResult> {
+  return request.post(`/api/admin/content-sources/${id}/status`, { enabled })
+}
+
+export async function crawlAdminContentSource(id: number): Promise<AdminContentSourceActionResult> {
+  return request.post(`/api/admin/content-sources/${id}/crawl`)
+}
+

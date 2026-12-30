@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import {
   DataBoard,
   Files,
+  Link,
   Message,
   TrendCharts,
   User,
@@ -20,9 +21,10 @@ import AdminUserManagement from '@/components/admin/AdminUserManagement.vue'
 import AdminOpsManagement from '@/components/admin/AdminOpsManagement.vue'
 import AdminAnalyticsDashboard from '@/components/admin/AdminAnalyticsDashboard.vue'
 import AdminPromptTemplates from '@/components/admin/AdminPromptTemplates.vue'
+import AdminContentSource from '@/components/admin/AdminContentSource.vue'
 import { useUserStore } from '@/stores/user'
 
-type AdminSection = 'analytics' | 'pending' | 'news' | 'posts' | 'comments' | 'rankings' | 'prompts' | 'timelines' | 'users' | 'ops'
+type AdminSection = 'analytics' | 'pending' | 'news' | 'posts' | 'comments' | 'rankings' | 'prompts' | 'timelines' | 'users' | 'ops' | 'sources'
 
 const userStore = useUserStore()
 
@@ -44,6 +46,7 @@ const topLevelSections = computed(() => [
   { key: 'timelines', label: 'Timeline 管理', icon: TrendCharts },
   { key: 'users', label: '用户与权限', icon: UserFilled },
   { key: 'ops', label: '系统运维', icon: DataBoard },
+  { key: 'sources', label: '内容源', icon: Link },
 ] as const)
 
 const contentOpsSections = computed(() => [
@@ -71,7 +74,7 @@ function loadDashboard() {
 }
 
 async function loadSection(section: AdminSection) {
-  const adminOnly: AdminSection[] = ['users', 'ops']
+  const adminOnly: AdminSection[] = ['users', 'ops', 'sources']
   if (!userStore.isAdmin && adminOnly.includes(section)) {
     ElMessage.warning('当前账号无权访问该后台模块')
     activeTab.value = 'pending'
@@ -142,6 +145,7 @@ async function handleTabChange(tabKey: string) {
           <AdminTimelineManagement v-if="activeTab === 'timelines'" @changed="loadDashboard" />
           <AdminUserManagement v-if="activeTab === 'users'" @changed="loadDashboard" />
           <AdminOpsManagement v-if="activeTab === 'ops'" />
+          <AdminContentSource v-if="activeTab === 'sources'" />
         </section>
       </div>
     </template>

@@ -463,12 +463,7 @@ def ensure_source(conn: pymysql.connections.Connection, paper_type_id: int) -> i
             VALUES (%s, 'api', %s, %s, %s, '', 1, NOW(), 'success', '')
             ON DUPLICATE KEY UPDATE
                 `adapter_key` = VALUES(`adapter_key`),
-                `content_type_id` = VALUES(`content_type_id`),
-                `config_json` = VALUES(`config_json`),
-                `enabled` = 1,
-                `last_crawl_at` = NOW(),
-                `last_crawl_status` = 'success',
-                `last_error` = ''
+                `content_type_id` = VALUES(`content_type_id`)
             """,
             (SOURCE_NAME, ADAPTER_KEY, paper_type_id, json.dumps(config, ensure_ascii=False)),
         )
@@ -635,21 +630,24 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = parse_args(argv)
-    start_time = datetime.now()
-    print(f"目标数据库: {args.db_name}")
-    print(f"抓取目标: 中文 {args.zh_count} 篇，英文 {args.en_count} 篇；dry_run={args.dry_run}")
+def run_crawl(args: argparse.Namespace, languages: dict[str, dict[str, Any]]) -> dict[str, int]:
+    """按 languages 配置抓取并写库，返回统计。
 
+    languages: {"zh": {"target": 20, "queries": [...]}, "en": {...}}
+    """
+    start_time = datetime.now()
     seen_doi: set[str] = set()
     seen_arxiv: set[str] = set()
     all_papers: list[dict[str, Any]] = []
     total_stats = {"parsed": 0, "inserted": 0, "updated": 0, "skipped": 0, "failed": 0}
 
-    for language, target, queries in (
-        ("zh", args.zh_count, ZH_QUERIES),
-        ("en", args.en_count, EN_QUERIES),
-    ):
+    for language in ("zh", "en"):
+        spec = languages.get(language) or {}
+        target = int(spec.get("target") or 0)
+        if target <= 0:
+            continue
+        queries = list(spec.get("queries") or (ZH_QUERIES if language == "zh" else EN_QUERIES))
+
         print(f"\n开始抓取 {language} 论文...")
         papers, stats = fetch_language(
             language=language,
@@ -673,7 +671,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.dry_run:
         print(f"\nDRY RUN 完成：共准备 {len(all_papers)} 篇论文，未执行任何数据库写入。")
-        return 0
+        return total_stats
 
     conn = get_db_connection(args)
     source_id: int | None = None
@@ -712,11 +710,7 @@ def main(argv: list[str] | None = None) -> int:
 
         status = "success" if total_stats["failed"] == 0 else "partial"
         write_crawl_log(conn, source_id, start_time, total_stats, status)
-        print(
-            f"\n完成：新增 {total_stats['inserted']}，更新 {total_stats['updated']}，"
-            f"跳过 {total_stats['skipped']}，失败 {total_stats['failed']}"
-        )
-        return 0 if total_stats["failed"] == 0 else 2
+        return total_stats
     except Exception as exc:
         conn.rollback()
         if source_id is not None:
@@ -727,6 +721,28 @@ def main(argv: list[str] | None = None) -> int:
         raise
     finally:
         conn.close()
+
+
+def default_languages(zh_count: int = 20, en_count: int = 20) -> dict[str, dict[str, Any]]:
+    return {
+        "zh": {"target": zh_count, "queries": ZH_QUERIES},
+        "en": {"target": en_count, "queries": EN_QUERIES},
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    print(f"目标数据库: {args.db_name}")
+    print(f"抓取目标: 中文 {args.zh_count} 篇，英文 {args.en_count} 篇；dry_run={args.dry_run}")
+
+    total_stats = run_crawl(args, default_languages(args.zh_count, args.en_count))
+    if args.dry_run:
+        return 0
+    print(
+        f"\n完成：新增 {total_stats['inserted']}，更新 {total_stats['updated']}，"
+        f"跳过 {total_stats['skipped']}，失败 {total_stats['failed']}"
+    )
+    return 0 if total_stats["failed"] == 0 else 2
 
 
 if __name__ == "__main__":

@@ -1078,3 +1078,41 @@ class AdminAnalyticsContentOverviewResponse(BaseModel):
     page: int = 1
     page_size: int = 10
 
+
+# ── 内容源（content_source）─────────────────────────────────────
+
+
+class AdminContentSourceItem(BaseModel):
+    id: int = 0
+    name: str = ''
+    source_type: str = ''
+    adapter_key: str = ''
+    content_type_id: Optional[int] = None
+    enabled: bool = True
+    adapter_ready: bool = False
+    cron_expr: str = ''
+    last_crawl_at: Optional[str] = None
+    last_crawl_status: str = ''
+    last_error: str = ''
+
+
+class AdminContentSourceListResponse(BaseModel):
+    items: list[AdminContentSourceItem] = Field(default_factory=list)
+    total: int = 0
+
+
+class AdminContentSourceStatusRequest(BaseModel):
+    enabled: bool
+
+
+class AdminContentSourceActionResult(BaseModel):
+    id: int = 0
+    enabled: Optional[bool] = None
+    status: str = ''
+    inserted: int = 0
+    updated: int = 0
+    skipped: int = 0
+    failed: int = 0
+    message: str = ''
+    last_crawl_at: Optional[str] = None
+
