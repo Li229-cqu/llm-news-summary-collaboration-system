@@ -55,7 +55,7 @@
             </el-button>
           </template>
           <div class="emoji-picker-wrapper" @emoji-click="onEmojiClick">
-            <emoji-picker locale="zh"></emoji-picker>
+            <emoji-picker :locale="'zh'" :i18n="emojiI18n" :data-source="emojiDataSource"></emoji-picker>
           </div>
         </el-popover>
 
@@ -85,6 +85,10 @@ import { computed, nextTick, ref } from 'vue'
 import { Close, Loading } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import 'emoji-picker-element'
+// 界面文案随包内置，表情数据放在 public 静态目录，避免运行时请求 jsDelivr CDN；
+// data-source 必须是可 fetch 的 URL 字符串
+import emojiI18n from 'emoji-picker-element/i18n/zh_CN'
+const emojiDataSource = '/emoji-data/zh-emojibase.json'
 import { uploadCommentMedia } from '@/api/interaction'
 
 const props = withDefaults(
