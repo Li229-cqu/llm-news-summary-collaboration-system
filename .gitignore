@@ -24,6 +24,10 @@ env/
 .env
 .env.local
 .env.*.local
+# 环境变量备份（如 .env.bak-before-xxx），可能含数据库密码，禁止入库
+.env.bak*
+.env.*.bak
+*.env.bak*
 
 # IDE
 .vscode/
