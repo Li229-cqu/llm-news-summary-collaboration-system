@@ -1,7 +1,7 @@
 """News Editor Agent — 流水线引擎（Phase 2：真实 AI 接入 + DAG 并行）。
 
 架构：
-- STEP_REGISTRY: 8 个步骤函数的注册表
+- STEP_REGISTRY: 6 个步骤函数的注册表
 - 每个步骤：async def x_step(ctx: AgentContext) -> StepResult
 - run_pipeline(): DAG 编排，使用 asyncio.gather 并行执行独立步骤
 
@@ -12,18 +12,14 @@ DAG 执行顺序：
        ↓
     Step4 (generate)
        ↓
-    [Step5 (match_topic) ∥ Step6 (judge_timeline)]  ← asyncio.gather
+    Step5 (check)
        ↓
-    Step7 (check)
-       ↓
-    Step8 (edit_suggestions)
+    Step6 (edit_suggestions)
 
 AI 服务调用（真实）：
 - POST /ai/extract-elements     → Step 2, 3
 - POST /ai/generate-title-summary → Step 4
-- POST /ai/check-consistency    → Step 7
-- POST /ai/match-topic          → Step 5（如不可用则 mock fallback）
-- POST /ai/judge-timeline-fit   → Step 6（如不可用则 mock fallback）
+- POST /ai/check-consistency    → Step 5
 """
 
 from __future__ import annotations
@@ -41,8 +37,6 @@ from app.modules.news_editor_agent.fallback_nlp import (
     extract_keywords_fallback,
     extract_elements_fallback,
     generate_title_summary_fallback,
-    match_topic_fallback,
-    judge_timeline_fallback,
     check_consistency_fallback,
     edit_suggestions_fallback,
 )
@@ -80,10 +74,8 @@ STEP_META: Dict[str, Dict[str, str]] = {
     "extract_keywords":   {"label": "关键词提取",     "order": 2},
     "extract_elements":   {"label": "六要素识别",     "order": 3},
     "generate_title_summary": {"label": "标题摘要生成", "order": 4},
-    "match_topic":        {"label": "话题匹配",       "order": 5},
-    "judge_timeline":     {"label": "时间线适配",     "order": 6},
-    "check_consistency":  {"label": "一致性检查",     "order": 7},
-    "edit_suggestions":   {"label": "编辑建议生成",   "order": 8},
+    "check_consistency":  {"label": "一致性检查",     "order": 5},
+    "edit_suggestions":   {"label": "编辑建议生成",   "order": 6},
 }
 
 
@@ -647,152 +639,6 @@ async def generate_step(ctx: AgentContext) -> StepResult:
 
 
 # ═══════════════════════════════════════════════════════════
-# Step 5: 话题匹配（调用 AI match-topic，暂无则 mock）
-# ═══════════════════════════════════════════════════════════
-
-async def match_topic_step(ctx: AgentContext) -> StepResult:
-    """Step 5: 调用 LLM 匹配新闻话题分类。"""
-    text = ctx.cleaned_text or ctx.raw_text
-    input_snapshot = {
-        "text": text[:200],
-        "keywords": ctx.keywords[:3] if ctx.keywords else [],
-        "title": ctx.title or "",
-    }
-
-    t0 = time.time()
-
-    provider = get_step_provider("match_topic")
-    provider_model = llm_service._get_provider_config(provider)["model"]
-
-    if llm_service.is_available(provider):
-        kw_text = ", ".join(ctx.keywords[:5]) if ctx.keywords else "无"
-        data, error = await llm_service.chat_json(
-            system_prompt="你是一个新闻话题分类专家。根据新闻内容匹配最合适的话题分类。",
-            user_message=f"""请分析以下新闻，确定话题分类。
-
-参考信息：
-- 标题：{ctx.title or '无'}
-- 关键词：{kw_text}
-- 事件概要：{ctx.news_elements.get('what', '无') if ctx.news_elements else '无'}
-
-新闻文本：
-{text[:2000]}
-
-请确定：
-1. primary_topic: 主要话题分类
-2. secondary_topics: 2-3 个次要话题（字符串数组）
-3. confidence: 匹配置信度 (0-1)
-4. topic_category: 话题大类（科技/产业/政策/财经/社会/国际/体育/娱乐）
-
-请严格返回 JSON 格式：
-{{"primary_topic": "...", "secondary_topics": ["...", "..."], "confidence": 0.9, "topic_category": "科技/产业"}}""",
-            temperature=0.3,
-            provider=provider,
-            model=provider_model,
-        )
-        elapsed_ms = int((time.time() - t0) * 1000)
-
-        if data and not error:
-            ctx.topic = data
-            return StepResult(
-                step="match_topic",
-                status="completed",
-                input=input_snapshot,
-                output={**data, "llm": True},
-                time_ms=elapsed_ms,
-                meta=StepMeta(provider=provider, model=provider_model, latency_ms=elapsed_ms),
-            )
-        logger.warning("⚠️ [match_topic] %s 失败，使用 mock: %s", provider, error)
-    else:
-        logger.info("ℹ️ [match_topic] %s 未配置/未启用，使用 mock", provider)
-
-    elapsed_ms = int((time.time() - t0) * 1000)
-    topic_fb = match_topic_fallback(text, keywords=ctx.keywords if ctx.keywords else None)
-    ctx.topic = topic_fb
-    return StepResult(
-        step="match_topic",
-        status="completed",
-        input=input_snapshot,
-        output={**topic_fb, "llm": False},
-        time_ms=elapsed_ms,
-        meta=StepMeta(provider="nlp", model="fallback_rule", latency_ms=elapsed_ms),
-    )
-
-
-# ═══════════════════════════════════════════════════════════
-# Step 6: 时间线适配（调用 AI judge-timeline-fit，暂无则 mock）
-# ═══════════════════════════════════════════════════════════
-
-async def judge_timeline_step(ctx: AgentContext) -> StepResult:
-    """Step 6: 调用 LLM 判断新闻时效性与时间线适配。"""
-    text = ctx.cleaned_text or ctx.raw_text
-    input_snapshot = {
-        "text": (ctx.cleaned_text or ctx.raw_text)[:200],
-        "when": ctx.news_elements.get("when", "") if ctx.news_elements else "",
-    }
-
-    t0 = time.time()
-
-    provider = get_step_provider("judge_timeline")
-    provider_model = llm_service._get_provider_config(provider)["model"]
-
-    if llm_service.is_available(provider):
-        when = ctx.news_elements.get("when", "未知") if ctx.news_elements else "未知"
-        data, error = await llm_service.chat_json(
-            system_prompt="你是一个新闻时效性分析专家。判断新闻的时效性和推荐发布位置。",
-            user_message=f"""请分析以下新闻的时效性。
-
-参考信息：
-- 标题：{ctx.title or '无'}
-- 事件时间：{when}
-- 事件概要：{ctx.news_elements.get('what', '无') if ctx.news_elements else '无'}
-
-新闻文本：
-{(ctx.cleaned_text or ctx.raw_text)[:2000]}
-
-请判断：
-1. is_timely: 是否具有时效性 (true/false)
-2. time_sensitivity: 时效敏感度（高/中/低）
-3. recommended_position: 推荐发布位置（头条/要闻区/科技频道/一般新闻）
-4. expiration_hours: 预计失效时间（小时数，如 48）
-5. reason: 判断理由
-
-请严格返回 JSON 格式：
-{{"is_timely": true, "time_sensitivity": "高", "recommended_position": "头条/要闻区", "expiration_hours": 48, "reason": "..."}}""",
-            temperature=0.3,
-            provider=provider,
-            model=provider_model,
-        )
-        elapsed_ms = int((time.time() - t0) * 1000)
-
-        if data and not error:
-            ctx.timeline = data
-            return StepResult(
-                step="judge_timeline",
-                status="completed",
-                input=input_snapshot,
-                output={**data, "llm": True},
-                time_ms=elapsed_ms,
-                meta=StepMeta(provider=provider, model=provider_model, latency_ms=elapsed_ms),
-            )
-        logger.warning("⚠️ [judge_timeline] %s 失败，使用 mock: %s", provider, error)
-    else:
-        logger.info("ℹ️ [judge_timeline] %s 未配置/未启用，使用 mock", provider)
-
-    elapsed_ms = int((time.time() - t0) * 1000)
-    timeline_fb = judge_timeline_fallback(text)
-    ctx.timeline = timeline_fb
-    return StepResult(
-        step="judge_timeline",
-        status="completed",
-        input=input_snapshot,
-        output={**timeline_fb, "llm": False},
-        time_ms=elapsed_ms,
-        meta=StepMeta(provider="nlp", model="fallback_rule", latency_ms=elapsed_ms),
-    )
-
-
-# ═══════════════════════════════════════════════════════════
 # Step 7: 一致性检查（调用 AI check-consistency）
 # ═══════════════════════════════════════════════════════════
 
@@ -966,7 +812,6 @@ async def edit_step(ctx: AgentContext) -> StepResult:
     input_snapshot = {
         "title": ctx.title or "",
         "summary": (ctx.summary or "")[:100],
-        "topic": ctx.topic.get("primary_topic", "") if ctx.topic else "",
         "risk_level": ctx.consistency.get("risk_level", "unknown") if ctx.consistency else "unknown",
     }
 
@@ -984,8 +829,6 @@ async def edit_step(ctx: AgentContext) -> StepResult:
 【生成标题】{ctx.title or '无'}
 【生成摘要】{ctx.summary or '无'}
 【关键词】{', '.join(ctx.keywords) if ctx.keywords else '无'}
-【话题分类】{json.dumps(ctx.topic or {}, ensure_ascii=False)}
-【时效判断】{json.dumps(ctx.timeline or {}, ensure_ascii=False)}
 【一致性检查】{json.dumps(ctx.consistency or {}, ensure_ascii=False)}
 
 请给出：
@@ -1036,7 +879,6 @@ async def edit_step(ctx: AgentContext) -> StepResult:
         "summary": ctx.summary or "",
         "summary_long": ctx.summary_long or "",
         "keywords": ctx.keywords if ctx.keywords else [],
-        "topic": ctx.topic if ctx.topic else {},
         "consistency": ctx.consistency if ctx.consistency else {},
         "elements": ctx.news_elements if ctx.news_elements else {},
         "text": ctx.cleaned_text or ctx.raw_text,
@@ -1062,8 +904,6 @@ STEP_REGISTRY: Dict[str, Callable[[AgentContext], Any]] = {
     "extract_keywords": extract_keywords_step,
     "extract_elements": extract_elements_step,
     "generate": generate_step,
-    "match_topic": match_topic_step,
-    "judge_timeline": judge_timeline_step,
     "check": check_step,
     "edit_suggestions": edit_step,
 }
@@ -1078,7 +918,7 @@ async def run_pipeline(
     on_progress: Optional[Callable[[StepResult, int], Any]] = None,
     on_step_event: Optional[Callable[[str, str, int, Optional[Dict[str, Any]]], Any]] = None,
 ) -> List[StepResult]:
-    """按 DAG 拓扑顺序执行全部 8 个步骤。
+    """按 DAG 拓扑顺序执行全部 6 个步骤。
 
     DAG 结构：
         Step1 (clean)
@@ -1090,17 +930,11 @@ async def run_pipeline(
                     ▼
                 Step4 (generate)
                     │
-           ┌────────┼────────┐
-           │        │        │
-           ▼        │        ▼
-        Step5 (topic) │   Step6 (timeline)   ← asyncio.gather
-           │        │        │
-           └────────┼────────┘
                     ▼
-                Step7 (check)
+                Step5 (check)
                     │
                     ▼
-                Step8 (edit_suggestions)
+                Step6 (edit_suggestions)
 
     Args:
         context: 贯穿全流程的共享上下文。
@@ -1110,13 +944,13 @@ async def run_pipeline(
                        用于 SSE 实时推送，不影响流水线执行。
 
     Returns:
-        List[StepResult]: 按执行顺序的 8 个步骤结果。
+        List[StepResult]: 按执行顺序的 6 个步骤结果。
     """
     results: List[StepResult] = []
-    logger.info("🚀 [DAG Pipeline] 开始执行 8 步流水线")
+    logger.info("🚀 [DAG Pipeline] 开始执行 6 步流水线")
 
     # ── Phase 1: Step 1 (clean) ───────────────────────────
-    logger.info("📍 [DAG] Phase 1/5: Step 1 — 正文清洗")
+    logger.info("📍 [DAG] Phase 1/4: Step 1 — 正文清洗")
     if on_step_event:
         await on_step_event("step_start", "clean", 1, None)
     r1 = await STEP_REGISTRY["clean"](context)
@@ -1129,7 +963,7 @@ async def run_pipeline(
         return results
 
     # ── Phase 2: Step 2 ∥ Step 3 (parallel) ──────────────
-    logger.info("📍 [DAG] Phase 2/5: Step 2 ∥ Step 3 — 关键词 + 六要素（并行）")
+    logger.info("📍 [DAG] Phase 2/4: Step 2 ∥ Step 3 — 关键词 + 六要素（并行）")
     if on_step_event:
         await on_step_event("step_start", "extract_keywords", 2, None)
         await on_step_event("step_start", "extract_elements", 3, None)
@@ -1149,7 +983,7 @@ async def run_pipeline(
         return results
 
     # ── Phase 3: Step 4 (generate) ────────────────────────
-    logger.info("📍 [DAG] Phase 3/5: Step 4 — 标题摘要生成")
+    logger.info("📍 [DAG] Phase 3/4: Step 4 — 标题摘要生成")
     if on_step_event:
         await on_step_event("step_start", "generate_title_summary", 4, None)
     r4 = await STEP_REGISTRY["generate"](context)
@@ -1161,46 +995,26 @@ async def run_pipeline(
             await on_step_event("step_error", "generate_title_summary", 4, {"error": "标题摘要生成失败"})
         return results
 
-    # ── Phase 4: Step 5 ∥ Step 6 (parallel) ──────────────
-    logger.info("📍 [DAG] Phase 4/5: Step 5 ∥ Step 6 — 话题匹配 + 时间线适配（并行）")
+    # ── Phase 4: Step 5 → Step 6 (sequential) ────────────
+    logger.info("📍 [DAG] Phase 4/4: Step 5 → Step 6 — 一致性检查 → 编辑建议")
     if on_step_event:
-        await on_step_event("step_start", "match_topic", 5, None)
-        await on_step_event("step_start", "judge_timeline", 6, None)
-    r5, r6 = await asyncio.gather(
-        STEP_REGISTRY["match_topic"](context),
-        STEP_REGISTRY["judge_timeline"](context),
-    )
-    results.extend([r5, r6])
-    if on_progress:
-        await on_progress(r5, 5)
-        await on_progress(r6, 6)
-    if r5.status == "failed" or r6.status == "failed":
-        if r5.status == "failed" and on_step_event:
-            await on_step_event("step_error", "match_topic", 5, {"error": "话题匹配失败"})
-        if r6.status == "failed" and on_step_event:
-            await on_step_event("step_error", "judge_timeline", 6, {"error": "时间线适配失败"})
-        return results
-
-    # ── Phase 5: Step 7 → Step 8 (sequential) ────────────
-    logger.info("📍 [DAG] Phase 5/5: Step 7 → Step 8 — 一致性检查 → 编辑建议")
-    if on_step_event:
-        await on_step_event("step_start", "check_consistency", 7, None)
+        await on_step_event("step_start", "check_consistency", 5, None)
     r7 = await STEP_REGISTRY["check"](context)
     results.append(r7)
     if on_progress:
-        await on_progress(r7, 7)
+        await on_progress(r7, 5)
     if r7.status == "failed":
         if on_step_event:
-            await on_step_event("step_error", "check_consistency", 7, {"error": "一致性检查失败"})
+            await on_step_event("step_error", "check_consistency", 5, {"error": "一致性检查失败"})
         return results
 
     if on_step_event:
-        await on_step_event("step_start", "edit_suggestions", 8, None)
+        await on_step_event("step_start", "edit_suggestions", 6, None)
     r8 = await STEP_REGISTRY["edit_suggestions"](context)
     results.append(r8)
     if on_progress:
-        await on_progress(r8, 8)
+        await on_progress(r8, 6)
 
     total_ms = sum(r.time_ms for r in results)
-    logger.info("✅ [DAG Pipeline] 全部 8 步完成，总耗时 %s ms", total_ms)
+    logger.info("✅ [DAG Pipeline] 全部 6 步完成，总耗时 %s ms", total_ms)
     return results

@@ -210,17 +210,14 @@ watch(() => [route.query.contentId, route.query.contentType], () => {
 <template>
   <div class="ai-shell">
     <div class="ai-shell__frame">
-      <aside class="ai-shell__side" :class="{ 'ai-shell__side--pipeline': !!pipeline.content }">
-        <template v-if="pipeline.content">
-          <PipelineTaskPanel />
-          <AIParamPanel
-            compact
-            title="生成参数"
-            hint="作用于「标题摘要生成」节点，勾选它再开始处理即生效。"
-            @navigate="handleSideNavigate"
-          />
-        </template>
-        <AIParamPanel v-else @navigate="handleSideNavigate" />
+      <aside class="ai-shell__side">
+        <PipelineTaskPanel />
+        <AIParamPanel
+          :compact="!!pipeline.content"
+          :title="pipeline.content ? '生成参数' : '参数选择'"
+          :hint="pipeline.content ? '作用于「标题摘要生成」节点，勾选它再开始处理即生效。' : ''"
+          @navigate="handleSideNavigate"
+        />
       </aside>
 
       <main class="ai-shell__main">
@@ -284,17 +281,12 @@ watch(() => [route.query.contentId, route.query.contentType], () => {
 }
 
 .ai-shell__side {
-  width: 270px;
+  width: 312px;
   flex-shrink: 0;
   overflow-y: auto;
   border-right: 1px solid var(--color-primary-light);
   background: var(--color-bg-card);
   backdrop-filter: blur(10px);
-}
-
-/* 编排模式：子任务 + 生成参数两块并排竖排，需要更宽一点 */
-.ai-shell__side--pipeline {
-  width: 312px;
 }
 
 .ai-shell__main {

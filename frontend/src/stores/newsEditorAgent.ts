@@ -30,10 +30,8 @@ export const AGENT_STEPS = [
   { name: 'extract_keywords',   label: '关键词提取',   order: 2 },
   { name: 'extract_elements',   label: '六要素识别',   order: 3 },
   { name: 'generate_title_summary', label: '标题摘要生成', order: 4 },
-  { name: 'match_topic',        label: '话题匹配',     order: 5 },
-  { name: 'judge_timeline',     label: '时间线适配',   order: 6 },
-  { name: 'check_consistency',  label: '一致性检查',   order: 7 },
-  { name: 'edit_suggestions',   label: '使用建议生成', order: 8 },
+  { name: 'check_consistency',  label: '一致性检查',   order: 5 },
+  { name: 'edit_suggestions',   label: '使用建议生成', order: 6 },
 ] as const
 
 // ── 步骤状态 ──────────────────────────────────────────────
@@ -54,8 +52,6 @@ export interface StepState {
 export interface AgentResult {
   title?: string
   summary?: string
-  topic?: Record<string, any>
-  timeline?: Record<string, any>
   consistency?: Record<string, any>
   editSuggestions?: Record<string, any>
 }
@@ -179,12 +175,6 @@ export const useNewsEditorAgentStore = defineStore('newsEditorAgent', () => {
         case 'generate_title_summary':
           out.title = output.candidate_titles?.[0] || output.summary_short?.slice(0, 40)
           out.summary = output.summary_short || output.summary_long
-          break
-        case 'match_topic':
-          out.topic = output
-          break
-        case 'judge_timeline':
-          out.timeline = output
           break
         case 'check_consistency':
           out.consistency = output
@@ -444,12 +434,6 @@ export const useNewsEditorAgentStore = defineStore('newsEditorAgent', () => {
         case 'generate_title_summary':
           out.title = output.candidate_titles?.[0] || output.summary_short?.slice(0, 40) || ''
           out.summary = output.summary_short || output.summary_long || ''
-          break
-        case 'match_topic':
-          out.topic = output
-          break
-        case 'judge_timeline':
-          out.timeline = output
           break
         case 'check_consistency':
           out.consistency = output

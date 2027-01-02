@@ -22,7 +22,6 @@ class AdminDashboard(BaseModel):
     today_news_count: int = 0
     today_user_count: int = 0
     ai_call_count: int = 0
-    timeline_error_count: int = 0
     today_processed_count: int = 0
     # new trend-oriented fields
     today_new_users: int = 0
@@ -30,7 +29,6 @@ class AdminDashboard(BaseModel):
     today_review_done: int = 0
     today_ai_calls: int = 0
     avg_response_ms: int | None = None
-    timeline_pending_count: int = 0
     pending_total: int = 0
 
 
@@ -540,130 +538,6 @@ class AdminTopicBindNewsRequest(BaseModel):
     news_ids: list[int] = Field(default_factory=list)
 
 
-# ── M8: AdminTimeline schemas ─────────────────────────────────────
-
-
-class AdminTimelineSupport(BaseModel):
-    event_timeline_table_supported: bool = True
-    timeline_generate_supported: bool = True
-    timeline_cache_supported: bool = True
-
-
-class AdminTimelineOptionsResponse(BaseModel):
-    status_options: list[dict] = Field(default_factory=list)
-    news_count_options: list[dict] = Field(default_factory=list)
-    support: AdminTimelineSupport = Field(default_factory=AdminTimelineSupport)
-
-
-class AdminTimelineSummary(BaseModel):
-    topic_count: int = 0
-    generated_count: int = 0
-    not_generated_count: int = 0
-    failed_count: int = 0
-    insufficient_news_count: int = 0
-    cache_error_count: int = 0
-
-
-class AdminTimelineListParams(BaseModel):
-    keyword: str | None = None
-    generate_status: str | None = None
-    news_count_type: str | None = None  # 'less_than_2' | '2_or_more'
-    has_cache: bool | None = None
-    cache_error: bool | None = None
-    start_time: str | None = None
-    end_time: str | None = None
-    page: int = Field(default=1, ge=1)
-    page_size: int = Field(default=10, ge=1, le=100)
-
-
-class AdminTimelineItem(BaseModel):
-    topic_id: int
-    topic_name: str = ''
-    keyword_list: list[str] = Field(default_factory=list)
-    news_count: int = 0
-    generate_status: str = ''  # 'not_generated', 'generated', 'generated (fallback)', 'failed', 'generating'
-    generate_status_label: str = ''
-    cache_status: str = ''  # 'normal', 'no_cache', 'json_error', 'source_mismatch'
-    cache_status_label: str = ''
-    source_news_count: int = 0
-    generated_at: str | None = None
-    updated_at: str | None = None
-
-
-class AdminTimelineListResponse(BaseModel):
-    items: list[AdminTimelineItem] = Field(default_factory=list)
-    total: int = 0
-    page: int = 1
-    page_size: int = 10
-    summary: AdminTimelineSummary = Field(default_factory=AdminTimelineSummary)
-
-
-class AdminTimelineNodeItem(BaseModel):
-    event_id: int = 0
-    event_time: str = ''
-    event_title: str = ''
-    event_summary: str = ''
-    source_news_id: int = 0
-    source_title: str = ''
-    source_name: str = ''
-    event_type: str = 'other'
-    importance: int = 3
-
-
-class AdminTimelineCacheCheck(BaseModel):
-    json_valid: bool = False
-    source_news_valid: bool = False
-    missing_source_news_ids: list[int] = Field(default_factory=list)
-    message: str = '无缓存'
-
-
-class AdminTimelineDetailResponse(BaseModel):
-    topic_id: int
-    topic_name: str = ''
-    keyword_list: list[str] = Field(default_factory=list)
-    generate_status: str = ''
-    generate_status_label: str = ''
-    generated_at: str | None = None
-    updated_at: str | None = None
-    source_news_ids: list[int] = Field(default_factory=list)
-    timeline_nodes: list[AdminTimelineNodeItem] = Field(default_factory=list)
-    source_news: list[dict] = Field(default_factory=list)
-    overview: str = ''
-    cache_check: AdminTimelineCacheCheck = Field(default_factory=AdminTimelineCacheCheck)
-    raw_json: str = ''
-
-
-class AdminTimelineSourceNewsItem(BaseModel):
-    id: int
-    title: str = ''
-    source: str = ''
-    publish_time: str | None = None
-    status: int = 0
-    status_label: str = ''
-    in_source_news_ids: bool = False
-
-
-class AdminTimelineSourceNewsResponse(BaseModel):
-    topic_id: int
-    topic_name: str = ''
-    items: list[AdminTimelineSourceNewsItem] = Field(default_factory=list)
-    total: int = 0
-    page: int = 1
-    page_size: int = 10
-
-
-class AdminTimelineActionResult(BaseModel):
-    topic_id: int
-    action: str = ''
-    updated: bool = True
-    generate_status: str = ''
-    generate_status_label: str = ''
-    message: str = ''
-
-
-# ── M9: AdminUser schemas ─────────────────────────────────────────
-
-
 class AdminUserSummary(BaseModel):
     total_count: int = 0
     admin_count: int = 0
@@ -981,7 +855,6 @@ class AdminAnalyticsOverview(BaseModel):
     total_posts: int = 0
     total_comments: int = 0
     ai_generate_count: int = 0
-    timeline_count: int = 0
     pending_count: int = 0
 
 

@@ -40,23 +40,18 @@ STEP_LABELS: Dict[str, str] = {
     "extract_keywords": "关键词提取",
     "extract_elements": "六要素识别",
     "generate_title_summary": "标题摘要生成",
-    "match_topic": "话题匹配",
-    "judge_timeline": "时间线适配",
     "check_consistency": "一致性检查",
     "edit_suggestions": "编辑建议生成",
 }
 
 # ── DAG 拓扑边（与 pipeline.STEP_META 同源） ──────────
-# clean → [keywords ∥ elements] → title_summary → [topic ∥ timeline] → consistency → edit_suggestions
+# clean → [keywords ∥ elements] → title_summary → consistency → edit_suggestions
 DAG_EDGES: List[tuple] = [
     ("clean", "extract_keywords"),
     ("clean", "extract_elements"),
     ("extract_keywords", "generate_title_summary"),
     ("extract_elements", "generate_title_summary"),
-    ("generate_title_summary", "match_topic"),
-    ("generate_title_summary", "judge_timeline"),
-    ("match_topic", "check_consistency"),
-    ("judge_timeline", "check_consistency"),
+    ("generate_title_summary", "check_consistency"),
     ("check_consistency", "edit_suggestions"),
 ]
 
@@ -168,40 +163,10 @@ class AnalysisService:
         reasoning: List[ReasoningItem] = []
         confidence_parts: List[float] = []
 
-        # ── 分类推理（keywords → topic） ──────────────────
+        # ── 关键词提取 ────────────────────────────────────
         keywords_data = step_outputs.get("extract_keywords", {})
-        topic_data = step_outputs.get("match_topic", {})
-        primary_topic = topic_data.get("primary_topic", "")
-        topic_conf = topic_data.get("confidence", 0)
-
         keywords = keywords_data.get("keywords", [])
         kw_text = "、".join(keywords[:3]) if keywords else "无关键信息"
-
-        reasoning.append(ReasoningItem(
-            category="classification",
-            label="话题分类推理",
-            detail=f"关键词「{kw_text}」指向话题「{primary_topic}」，匹配置信度 {topic_conf:.0%}",
-            confidence=topic_conf,
-        ))
-        if topic_conf > 0:
-            confidence_parts.append(topic_conf)
-
-        # ── 时间线推理（when → timeline fit） ─────────────
-        elements_data = step_outputs.get("extract_elements", {})
-        timeline_data = step_outputs.get("judge_timeline", {})
-
-        when = elements_data.get("when", "未知时间")
-        is_timely = timeline_data.get("is_timely", False)
-        sensitivity = timeline_data.get("time_sensitivity", "未知")
-
-        timeline_reason = f"事件时间「{when}」，时效判断: {'符合' if is_timely else '需更新'}，敏感度: {sensitivity}"
-        reasoning.append(ReasoningItem(
-            category="timeline",
-            label="时间线适配推理",
-            detail=timeline_reason,
-            confidence=0.85 if is_timely else 0.4,
-        ))
-        confidence_parts.append(0.85 if is_timely else 0.4)
 
         # ── 一致性推理 ────────────────────────────────────
         consistency_data = step_outputs.get("check_consistency", {})
@@ -229,9 +194,8 @@ class AnalysisService:
 
         # ── 一句话摘要 ────────────────────────────────────
         summary = (
-            f"该新闻被归类为「{primary_topic or '未分类'}」话题，"
-            f"时效性{'符合' if is_timely else '需要更新'}，"
-            f"一致性风险等级: {risk_label}。"
+            f"该内容一致性风险等级: {risk_label}，"
+            f"关键信息: {kw_text}。"
         )
 
         return ExplainResult(
@@ -241,8 +205,6 @@ class AnalysisService:
             confidence=round(overall_confidence, 4),
             evidence={
                 "keywords": keywords,
-                "topic": topic_data,
-                "timeline": timeline_data,
                 "consistency": consistency_data,
             },
         )
@@ -255,7 +217,7 @@ class AnalysisService:
     def get_task_dag(task_id: int) -> Optional[TaskDAGResponse]:
         """构建任务的 DAG 图结构（节点 + 边 + 实时状态）。
 
-        返回 nodes（含步骤状态/耗时/token）和 edges（9 条依赖关系），
+        返回 nodes（含步骤状态/耗时/token）和 edges（6 条依赖关系），
         前端可直接用于 SVG/Canvas DAG 渲染。
         """
         task = execute_one(

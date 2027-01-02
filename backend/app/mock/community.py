@@ -50,7 +50,7 @@ MOCK_COMMUNITY_POSTS = [
         "status": 1,
         "create_time": "2026-06-23 15:20:00",
         "update_time": "2026-06-23 16:10:00",
-        "tags": ["Timeline", "热搜", "事件脉络"],
+        "tags": ["热搜", "推荐"],
     },
     {
         "id": 4,

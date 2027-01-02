@@ -4,20 +4,18 @@
     <section v-if="activeFeed === 'paper'" class="feed-panel paper-panel">
       <div class="section-header paper-panel__header">
         <div>
-          <h2 class="section-header__title">学术论文</h2>
-          <p class="section-header__desc">中英文文献分开筛选，点击卡片查看原文</p>
+          <h2 class="section-header__title">{{ paperSectionTitle }}</h2>
+          <p class="section-header__desc">在左侧「学术论文」切换到中文 / English，点击卡片查看原文</p>
         </div>
-        <el-radio-group v-model="paperLanguage" size="small">
-          <el-radio-button value="all">全部</el-radio-button>
-          <el-radio-button value="zh">中文论文</el-radio-button>
-          <el-radio-button value="en">英文论文</el-radio-button>
-        </el-radio-group>
+        <span v-if="!loadingPapers && paperTotal" class="paper-panel__count">
+          {{ paperTotal }} 篇
+        </span>
       </div>
 
       <div v-loading="loadingPapers" class="paper-panel__body">
         <el-empty
           v-if="!loadingPapers && !paperList.length"
-          :description="paperLanguage === 'all' ? '暂无论文数据' : `暂无${paperLanguage === 'zh' ? '中文' : '英文'}论文`"
+          :description="`暂无${paperLanguage === 'zh' ? '中文' : '英文'}论文`"
         />
 
         <template v-else>
@@ -80,7 +78,7 @@
     <section v-else-if="activeFeed === 'novel'" class="feed-panel novel-panel">
       <div class="section-header novel-panel__header">
         <div>
-          <h2 class="section-header__title">小说</h2>
+          <h2 class="section-header__title">{{ novelSectionTitle }}</h2>
           <p class="section-header__desc">章回体公版小说 · 按回目录入，点击回目即可阅读</p>
         </div>
         <span v-if="activeNovelBook" class="novel-panel__count">
@@ -89,10 +87,10 @@
         </span>
       </div>
 
-      <!-- 书籍筛选：3 本书固定入口 -->
-      <div class="novel-books">
+      <!-- 书籍筛选：当前体裁下的书目 -->
+      <div v-if="genreBooks.length" class="novel-books">
         <button
-          v-for="book in novelBooks"
+          v-for="book in genreBooks"
           :key="book.book_key"
           type="button"
           class="novel-book-pill"
@@ -110,7 +108,7 @@
       </div>
 
       <div v-loading="loadingNovels" class="novel-panel__body">
-        <el-empty v-if="!loadingNovels && !novelList.length" description="暂无小说数据" />
+        <el-empty v-if="!loadingNovels && !novelList.length" :description="novelEmptyText" />
 
         <template v-else>
           <article
@@ -306,7 +304,7 @@ import {
   type NewsItem,
 } from '@/api/news'
 import { getRecommendations } from '@/api/profile'
-import { getPaperList, type PaperItem, type PaperLanguage } from '@/api/content'
+import { getPaperList, type PaperItem } from '@/api/content'
 import {
   getNovelBooks,
   getNovelChapters,
@@ -318,6 +316,14 @@ import { useHomeFeedStore } from '@/stores/homeFeed'
 import NewsList from '@/components/news/NewsList.vue'
 import NewsHotList from '@/components/news/NewsHotList.vue'
 import { displayCategoryName } from '@/utils/displayText'
+import {
+  NOVEL_GENRE_LABELS,
+  PAPER_LANGUAGE_LABELS,
+  filterNovelBooksByGenre,
+  normalizeNovelGenre,
+  normalizePaperLanguage,
+  type PaperLanguageKey,
+} from '@/utils/contentTaxonomy'
 
 const router = useRouter()
 const route = useRoute()
@@ -338,9 +344,9 @@ const total = ref(0)
 /** 分类列表缓存，用于热搜榜标题计算 */
 const categories = ref<NewsCategory[]>([])
 
-/** 学术论文列表与中英文筛选状态 */
+/** 学术论文列表与中英文筛选状态（只有中文 / 英文两种） */
 const paperList = ref<PaperItem[]>([])
-const paperLanguage = ref<PaperLanguage>('all')
+const paperLanguage = ref<PaperLanguageKey>('zh')
 const loadingPapers = ref(false)
 const paperPage = ref(1)
 const paperTotal = ref(0)
@@ -359,6 +365,17 @@ const hasMoreNovels = computed(() => novelList.value.length < novelTotal.value)
 const activeNovelBook = computed(
   () => novelBooks.value.find((book) => book.book_key === novelBookKey.value) || null,
 )
+
+/** 小说体裁：古典 / 现代，来自左侧侧边栏，写入 URL */
+const activeNovelGenre = computed(() => normalizeNovelGenre(route.query.novel_genre))
+/** 当前体裁下的书目，右侧胶囊只展示这一部分 */
+const genreBooks = computed(() => filterNovelBooksByGenre(novelBooks.value, activeNovelGenre.value))
+const novelEmptyText = computed(() => (
+  `暂无${NOVEL_GENRE_LABELS[activeNovelGenre.value]}小说，补充书目后会自动出现在这里`
+))
+
+const paperSectionTitle = computed(() => `学术论文 · ${PAPER_LANGUAGE_LABELS[paperLanguage.value]}`)
+const novelSectionTitle = computed(() => `小说 · ${NOVEL_GENRE_LABELS[activeNovelGenre.value]}`)
 
 const activeCategoryId = computed(() => String(route.query.category_id ?? '').trim())
 /** 内容类型入口：空 = 新闻，'paper' = 学术论文，'other' = 长文章 */
@@ -825,10 +842,6 @@ function openPaper(paper: PaperItem): void {
   router.push(`/papers/${paper.id}`)
 }
 
-function normalizePaperLanguage(value: unknown): PaperLanguage {
-  return value === 'zh' || value === 'en' ? value : 'all'
-}
-
 /** 读取小说筛选参数（来自 URL，便于分享与后退还原） */
 function normalizeNovelBook(value: unknown): string {
   return String(value ?? '').trim()
@@ -879,12 +892,22 @@ async function loadNovels(reset = false): Promise<void> {
   }
 }
 
-/** 进入小说入口：先取书单，再按当前选中书加载回目 */
+/** 进入小说入口：先取书单，再按当前体裁 + 选中书加载回目 */
 async function enterNovelFeed(): Promise<void> {
   await loadNovelBooks()
   const fromQuery = normalizeNovelBook(route.query.novel_book)
-  const fallback = novelBooks.value[0]?.book_key ?? ''
-  novelBookKey.value = fromQuery || fallback
+  // 只在当前体裁的书目里选，避免「古典」页里残留一本现代书
+  const books = genreBooks.value
+  const target = books.find((book) => book.book_key === fromQuery) ?? books[0]
+
+  if (!target) {
+    novelBookKey.value = ''
+    novelList.value = []
+    novelTotal.value = 0
+    return
+  }
+
+  novelBookKey.value = target.book_key
   await loadNovels(true)
 }
 
@@ -941,7 +964,7 @@ onMounted(async () => {
   })
 
   // 优先从 Pinia 缓存恢复新闻列表（从详情页返回首页时不重新请求）
-  // 热榜和热点脉络每次都刷新（数据变化频繁，请求量小）
+  // 热榜和热点数据每次都刷新（数据变化频繁，请求量小）
   // 论文 / 其他模式下不请求新闻数据，避免无用请求
   if (activeFeed.value === 'paper') {
     paperLanguage.value = normalizePaperLanguage(route.query.paper_lang)
@@ -993,27 +1016,35 @@ watch(
   () => route.query.novel_book,
   async () => {
     if (activeFeed.value !== 'novel') return
-    const nextBook = normalizeNovelBook(route.query.novel_book) || novelBooks.value[0]?.book_key || ''
+    const nextBook = normalizeNovelBook(route.query.novel_book) || genreBooks.value[0]?.book_key || ''
     if (nextBook === novelBookKey.value) return
     novelBookKey.value = nextBook
+    if (!nextBook) return
     await loadNovels(true)
   },
 )
 
-// 点击中英文选项时同步到 URL，便于分享和浏览器后退
-watch(paperLanguage, async (language) => {
-  if (activeFeed.value !== 'paper') return
-  const expected = normalizePaperLanguage(route.query.paper_lang)
-  if (expected === language) return
-
-  const query = { ...route.query }
-  if (language === 'all') {
-    delete query.paper_lang
-  } else {
-    query.paper_lang = language
-  }
-  await router.replace({ query })
-})
+// 左侧侧边栏切换「古典 / 现代」时，按新体裁重新选书并加载
+watch(
+  () => route.query.novel_genre,
+  async () => {
+    if (activeFeed.value !== 'novel') return
+    if (!novelBooks.value.length) {
+      await enterNovelFeed()
+      return
+    }
+    const books = genreBooks.value
+    const target = books.find((book) => book.book_key === novelBookKey.value) ?? books[0]
+    if (!target) {
+      novelBookKey.value = ''
+      novelList.value = []
+      novelTotal.value = 0
+      return
+    }
+    novelBookKey.value = target.book_key
+    await loadNovels(true)
+  },
+)
 
 watch(
   () => route.query.category_id,
@@ -1120,6 +1151,12 @@ onBeforeUnmount(() => {
 
 .paper-panel__header {
   align-items: flex-start;
+}
+
+.paper-panel__count {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
 }
 
 .paper-panel__body {

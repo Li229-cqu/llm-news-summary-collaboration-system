@@ -9,12 +9,16 @@ export interface ProfileOverview {
   ai_generate_count: number
 }
 
+/** 个人中心内容类型桶：新闻 / 学术论文 / 小说 / 企业文档 / 社区帖子 */
+export type ProfileContentKind = 'news' | 'paper' | 'novel' | 'doc' | 'post'
+
 export interface BrowseHistoryItem {
   news_id: number
   title: string
   category_name: string
   browse_time: string
-  type?: 'news' | 'post'
+  type?: ProfileContentKind
+  content_type_id?: number | null
   target_id?: number | null
   target_title?: string
 }
@@ -28,7 +32,8 @@ export interface FavoriteItem {
   source: string
   publish_time: string
   favorited_at?: string
-  target_type?: 'news' | 'post'
+  target_type?: ProfileContentKind
+  content_type_id?: number | null
 }
 
 export interface CommentRecordItem {
@@ -40,7 +45,8 @@ export interface CommentRecordItem {
   like_count: number
   status: number
   create_time: string
-  type?: 'news' | 'post'
+  type?: ProfileContentKind
+  content_type_id?: number | null
   target_id?: number | null
   target_title?: string
 }
@@ -85,7 +91,7 @@ export async function getProfileOverview(): Promise<ProfileOverview> {
 export async function getBrowseHistory(
   page: number = 1,
   pageSize: number = 10,
-  type: 'news' | 'post' = 'news'
+  type: ProfileContentKind = 'news'
 ): Promise<PaginationResponse<BrowseHistoryItem>> {
   return request.get('/api/profile/browse-history', {
     params: { page, page_size: pageSize, type },
@@ -95,7 +101,7 @@ export async function getBrowseHistory(
 export async function getFavorites(
   page: number = 1,
   pageSize: number = 10,
-  type?: 'news' | 'post'
+  type?: ProfileContentKind
 ): Promise<PaginationResponse<FavoriteItem>> {
   return request.get('/api/profile/favorites', {
     params: { page, page_size: pageSize, type: type || 'news' },
@@ -105,7 +111,7 @@ export async function getFavorites(
 export async function getComments(
   page: number = 1,
   pageSize: number = 10,
-  type: 'news' | 'post' = 'news'
+  type: ProfileContentKind = 'news'
 ): Promise<PaginationResponse<CommentRecordItem>> {
   return request.get('/api/profile/comments', {
     params: { page, page_size: pageSize, type },
@@ -338,6 +344,14 @@ export interface TopicRankItem {
   percent: number
 }
 
+export interface ContentTypeItem {
+  code: string
+  name: string
+  count: number
+  percent: number
+  extra: string
+}
+
 export interface WeeklyReportHighlight {
   label: string
   value: string
@@ -379,6 +393,7 @@ export interface WeeklyReportResponse {
   behavior_scores: WeeklyReportScores
   daily_activity: DailyActivityItem[]
   topic_rank: TopicRankItem[]
+  content_types: ContentTypeItem[]
   highlights: WeeklyReportHighlight[]
   ai_analysis: AiAnalysisResult
   analysis_texts: AnalysisTexts

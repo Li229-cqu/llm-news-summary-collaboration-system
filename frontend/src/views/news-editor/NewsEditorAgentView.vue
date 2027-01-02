@@ -97,7 +97,7 @@ onUnmounted(() => {
         <span class="agent-view__title-icon">🤖</span>
         AI 新闻智能编辑
       </h1>
-      <p class="agent-view__subtitle">输入原始新闻文本，AI Agent 将自动执行 8 步编辑流水线 | DAG 可视化 · 回放 · 可观测</p>
+      <p class="agent-view__subtitle">输入原始新闻文本，AI Agent 将自动执行 6 步编辑流水线 | DAG 可视化 · 回放 · 可观测</p>
     </div>
 
     <!-- ═══════════════════════════════════════════════════ -->
@@ -236,24 +236,6 @@ onUnmounted(() => {
               <div v-if="store.result.summary" class="result-block">
                 <h3 class="result-block__title">📝 摘要</h3>
                 <p class="result-block__content">{{ store.result.summary }}</p>
-              </div>
-              <div v-if="store.result.topic" class="result-block">
-                <h3 class="result-block__title">🏷 话题匹配</h3>
-                <div class="result-tags">
-                  <el-tag v-if="store.result.topic.primary_topic" type="danger" effect="dark">{{ store.result.topic.primary_topic }}</el-tag>
-                  <el-tag v-for="t in store.result.topic.secondary_topics" :key="t" effect="plain">{{ t }}</el-tag>
-                </div>
-                <span v-if="store.result.topic.confidence" class="result-block__sub">置信度: {{ (store.result.topic.confidence * 100).toFixed(0) }}%</span>
-              </div>
-              <div v-if="store.result.timeline" class="result-block">
-                <h3 class="result-block__title">📅 时间线适配</h3>
-                <div class="result-row">
-                  <el-tag :type="store.result.timeline.is_timely ? 'success' : 'warning'" size="small">
-                    {{ store.result.timeline.is_timely ? '✅ 符合时效' : '⚠️ 需更新' }}
-                  </el-tag>
-                  <span v-if="store.result.timeline.time_sensitivity">时效敏感度: {{ store.result.timeline.time_sensitivity }}</span>
-                </div>
-                <p v-if="store.result.timeline.recommended_position" class="result-block__sub">推荐位置: {{ store.result.timeline.recommended_position }}</p>
               </div>
               <div v-if="store.result.consistency" class="result-block">
                 <h3 class="result-block__title">🔍 一致性检查</h3>

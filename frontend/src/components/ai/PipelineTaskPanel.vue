@@ -1,6 +1,6 @@
 <!-- 智审生成页左侧：子任务选择（流程模板 + 勾选节点 + 开始处理） -->
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 
 import { useAIDraftStore } from '@/stores/aiDraft'
@@ -8,6 +8,13 @@ import { useContentPipelineStore } from '@/stores/contentPipeline'
 
 const pipeline = useContentPipelineStore()
 const aiDraft = useAIDraftStore()
+
+/** 是否已绑定内容：未绑定也能看节点清单，只是不能开始处理 */
+const hasContent = computed(() => !!pipeline.content)
+
+const canRun = computed(
+  () => hasContent.value && pipeline.selected.length > 0 && !pipeline.running,
+)
 
 const summarizeSelected = computed(
   () => pipeline.selected.includes('summarize') || pipeline.planKeys.includes('summarize'),
@@ -21,34 +28,41 @@ const statusText = computed(() => {
   return ''
 })
 
-const runLabel = computed(
-  () => `开始处理（${pipeline.flowId ? pipeline.selected.length : pipeline.planKeys.length} 个节点）`,
-)
+const runLabel = computed(() => {
+  const count = pipeline.flowId ? pipeline.selected.length : pipeline.planKeys.length
+  return count > 0 ? `开始处理（${count} 个节点）` : '开始处理'
+})
 
 async function handleRun() {
   if (!pipeline.content) {
-    ElMessage.warning('请从新闻 / 论文 / 小说详情页点击「AI 处理」进入')
+    ElMessage.warning('请先选择内容：从新闻 / 论文 / 小说详情页点「AI 处理」进入')
     return
   }
   // 侧栏的生成参数只在本次执行里覆盖「标题摘要生成」节点的默认配置
   await pipeline.run({ ...aiDraft.params })
 }
+
+/** 未绑定内容时也先把节点清单拉下来，让用户能提前看到可编排的任务 */
+onMounted(() => {
+  if (!pipeline.content) pipeline.loadOptions()
+})
 </script>
 
 <template>
   <div class="tp">
     <div class="tp__title">处理任务</div>
 
-    <div v-if="!pipeline.content" class="tp__empty">
-      从新闻、论文或小说详情页点击「AI 处理」，这里会出现可勾选的子任务。
+    <div class="tp__content" :class="{ 'is-empty': !hasContent }">
+      <span class="tp__content-label">当前内容</span>
+      <span v-if="hasContent" class="tp__content-title" :title="pipeline.content?.title">
+        {{ pipeline.content?.title }}
+      </span>
+      <span v-else class="tp__content-placeholder">请先选择内容</span>
     </div>
 
-    <template v-else>
-      <div class="tp__content">
-        <span class="tp__content-label">当前内容</span>
-        <span class="tp__content-title" :title="pipeline.content.title">{{ pipeline.content.title }}</span>
-      </div>
+    <div v-if="pipeline.loading" class="tp__loading">任务清单加载中…</div>
 
+    <template v-else>
       <div v-if="pipeline.flows.length" class="tp__flows">
         <button
           v-for="flow in pipeline.flows"
@@ -86,26 +100,34 @@ async function handleRun() {
         自动补前置：{{ pipeline.autoAdded.map((key: string) => pipeline.nodeLabel(key)).join('、') }}
       </div>
 
-      <div v-if="!summarizeSelected" class="tp__note">
+      <div v-if="hasContent && summarizeSelected" class="tp__note">
+        勾选的「标题摘要生成」会使用下方生成参数
+      </div>
+      <div v-else-if="hasContent" class="tp__note">
         未勾选「标题摘要生成」，下方生成参数本次不生效
       </div>
-
-      <div class="tp__run">
-        <el-button
-          type="primary"
-          class="tp__run-btn"
-          :loading="pipeline.running"
-          :disabled="!pipeline.selected.length"
-          @click="handleRun"
-        >
-          {{ runLabel }}
-        </el-button>
-        <span v-if="statusText" class="tp__status" :class="`is-${pipeline.execution?.status}`">
-          {{ statusText }}
-        </span>
-      </div>
-      <p v-if="pipeline.error" class="tp__error">{{ pipeline.error }}</p>
     </template>
+
+    <div class="tp__run">
+      <el-button
+        type="primary"
+        class="tp__run-btn"
+        :loading="pipeline.running"
+        :disabled="!canRun"
+        @click="handleRun"
+      >
+        {{ runLabel }}
+      </el-button>
+      <span v-if="statusText" class="tp__status" :class="`is-${pipeline.execution?.status}`">
+        {{ statusText }}
+      </span>
+    </div>
+
+    <p v-if="!hasContent" class="tp__hint">
+      请先选择内容：从新闻 / 论文 / 小说详情页点「AI 处理」，带内容进来后即可开始处理。
+    </p>
+    <p v-else-if="!pipeline.selected.length" class="tp__hint">至少勾选一个处理任务</p>
+    <p v-if="pipeline.error" class="tp__error">{{ pipeline.error }}</p>
   </div>
 </template>
 
@@ -125,10 +147,9 @@ async function handleRun() {
   color: var(--color-text-secondary);
 }
 
-.tp__empty {
-  padding: 4px 20px 12px;
-  font-size: 13px;
-  line-height: 1.75;
+.tp__loading {
+  padding: 6px 20px 12px;
+  font-size: 12.5px;
   color: var(--color-text-secondary);
 }
 
@@ -157,6 +178,24 @@ async function handleRun() {
   -webkit-box-orient: vertical;
   overflow: hidden;
   word-break: break-word;
+}
+
+/* 未选择内容：虚线占位，提示从详情页进入 */
+.tp__content.is-empty {
+  border: 1px dashed var(--color-border);
+  background: transparent;
+}
+
+.tp__content-placeholder {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.tp__hint {
+  margin: 6px 20px 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--color-text-secondary);
 }
 
 .tp__flows {

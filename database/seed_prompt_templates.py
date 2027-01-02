@@ -35,7 +35,6 @@ FUNCTION_TYPE_LABELS = {
     "keyword_extraction": "关键词提取",
     "element_extraction": "要素提取",
     "consistency_check": "一致性检查",
-    "timeline_generation": "时间线生成",
     "ai_chat": "AI 对话",
 }
 

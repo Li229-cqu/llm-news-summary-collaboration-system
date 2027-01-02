@@ -33,8 +33,6 @@ class AgentContext(BaseModel):
     title: Optional[str] = None
     summary: Optional[str] = None
     summary_long: Optional[str] = None
-    topic: Optional[Dict[str, Any]] = None
-    timeline: Optional[Dict[str, Any]] = None
     consistency: Optional[Dict[str, Any]] = None
     edit_suggestions: Optional[Dict[str, Any]] = None
     pipeline_params: Optional[Dict[str, Any]] = None   # 侧边栏传来的参数

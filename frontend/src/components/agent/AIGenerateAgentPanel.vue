@@ -164,8 +164,6 @@ const cleanStep = computed(() => getStep('clean'))
 const keywordStep = computed(() => getStep('extract_keywords'))
 const elementStep = computed(() => getStep('extract_elements'))
 const summaryStep = computed(() => getStep('generate_title_summary'))
-const topicStep = computed(() => getStep('match_topic'))
-const timelineStep = computed(() => getStep('judge_timeline'))
 const consistencyStep = computed(() => getStep('check_consistency'))
 const suggestionStep = computed(() => getStep('edit_suggestions'))
 
@@ -260,7 +258,7 @@ const showLongSummary = computed(() => {
 
     <div v-if="store.status === 'idle'" class="agent-empty">
       <p class="agent-empty__title">AI 新闻智能编辑</p>
-      <p class="agent-empty__desc">输入新闻正文后即可启动 8 步流水线。Step1-4 属于生成页，Step5-8 属于质检建议页。</p>
+      <p class="agent-empty__desc">输入新闻正文后即可启动 6 步流水线。Step1-4 属于生成页，Step5-6 属于质检建议页。</p>
       <p class="agent-empty__hint">建议先检查左侧参数，再点击启动按钮。</p>
     </div>
 
@@ -442,74 +440,10 @@ const showLongSummary = computed(() => {
       </div>
 
       <div v-show="activeTab === 'quality'" class="result-page">
-        <div class="compact-grid">
-          <article class="mini-card">
-            <div class="mini-card__head">
-              <div>
-                <p class="mini-card__title">Step 5 话题匹配</p>
-              </div>
-              <el-tag effect="dark" :type="stepBadgeType(topicStep?.status || 'pending')" size="small">
-                {{ stepStateText(topicStep?.status || 'pending') }}
-              </el-tag>
-            </div>
-            <div class="mini-card__body">
-              <template v-if="topicStep?.output">
-                <div class="stat-grid stat-grid--2">
-                  <div class="stat-cell">
-                    <span class="stat-cell__num stat-cell__num--sm">{{ topicStep.output.primary_topic || '未知' }}</span>
-                    <span class="stat-cell__label">主话题</span>
-                  </div>
-                  <div class="stat-cell">
-                    <span class="stat-cell__num">{{ ((topicStep.output.confidence || 0) * 100).toFixed(0) }}%</span>
-                    <span class="stat-cell__label">置信度</span>
-                  </div>
-                </div>
-                <div v-if="(topicStep.output.secondary_topics || []).length" class="topic-secondary">
-                  <div class="topic-chip-row">
-                    <span v-for="(item, index) in (topicStep.output.secondary_topics || [])" :key="index" class="topic-chip">{{ item }}</span>
-                  </div>
-                </div>
-              </template>
-              <div v-else class="empty-inline">等待话题匹配结果</div>
-            </div>
-          </article>
-
-          <article class="mini-card">
-            <div class="mini-card__head">
-              <div>
-                <p class="mini-card__title">Step 6 时间线适配</p>
-              </div>
-              <el-tag effect="dark" :type="stepBadgeType(timelineStep?.status || 'pending')" size="small">
-                {{ stepStateText(timelineStep?.status || 'pending') }}
-              </el-tag>
-            </div>
-            <div class="mini-card__body">
-              <template v-if="timelineStep?.output">
-                <div class="stat-grid stat-grid--3">
-                  <div class="stat-cell">
-                    <span class="stat-cell__num stat-cell__num--sm">{{ timelineStep.output.is_timely ? '符合时效' : '需更新' }}</span>
-                    <span class="stat-cell__label">时效判断</span>
-                  </div>
-                  <div class="stat-cell">
-                    <span class="stat-cell__num stat-cell__num--sm">{{ timelineStep.output.time_sensitivity || '中' }}</span>
-                    <span class="stat-cell__label">敏感度</span>
-                  </div>
-                  <div class="stat-cell">
-                    <span class="stat-cell__num stat-cell__num--sm">{{ timelineStep.output.recommended_position || '一般新闻' }}</span>
-                    <span class="stat-cell__label">推荐位置</span>
-                  </div>
-                </div>
-                <p v-if="timelineStep.output.reason" class="mini-copy">{{ timelineStep.output.reason }}</p>
-              </template>
-              <div v-else class="empty-inline">等待时间线判断结果</div>
-            </div>
-          </article>
-        </div>
-
         <article class="wide-card">
           <div class="wide-card__head">
             <div>
-              <p class="wide-card__title">Step 7 一致性检查</p>
+              <p class="wide-card__title">Step 5 一致性检查</p>
             </div>
             <el-tag effect="dark" :type="stepBadgeType(consistencyStep?.status || 'pending')" size="small">
               {{ stepStateText(consistencyStep?.status || 'pending') }}
@@ -523,7 +457,7 @@ const showLongSummary = computed(() => {
         <article class="wide-card">
           <div class="wide-card__head">
             <div>
-              <p class="wide-card__title">Step 8 使用建议生成</p>
+              <p class="wide-card__title">Step 6 使用建议生成</p>
             </div>
             <el-tag effect="dark" :type="stepBadgeType(suggestionStep?.status || 'pending')" size="small">
               {{ stepStateText(suggestionStep?.status || 'pending') }}
@@ -727,11 +661,6 @@ const showLongSummary = computed(() => {
 .empty-inline { padding: 12px 14px; border-radius: 14px; background: var(--color-primary-soft); border: 1px dashed var(--color-primary-light); color: var(--color-text-muted); font-size: 14px; text-align: center; }
 
 /* ═══════════════════════════════════════════════════════════
-   Step 5 — topic match (plain, no red accent)
-   ═══════════════════════════════════════════════════════════ */
-.topic-secondary { margin-top: 2px; }
-.topic-chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
-.topic-chip { max-width: 100%; padding: 5px 10px; border-radius: 999px; background: var(--color-bg-hover); border: 1px solid var(--color-border); color: var(--color-text-primary); font-size: 13px; line-height: 1.5; word-break: break-word; }
 
 /* ═══════════════════════════════════════════════════════════
    Step 8 — edit suggestions

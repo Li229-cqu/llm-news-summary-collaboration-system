@@ -32,7 +32,6 @@ watch(() => props.taskId, () => { if (props.taskId) load() }, { immediate: true 
 function categoryIcon(cat: string): string {
   switch (cat) {
     case 'classification': return '🏷'
-    case 'timeline':       return '📅'
     case 'consistency':    return '🔍'
     default:               return '📋'
   }

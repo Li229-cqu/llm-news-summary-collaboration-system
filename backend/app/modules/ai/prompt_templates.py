@@ -137,16 +137,6 @@ BUILTIN_PROMPT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         ),
         "variables": ["source_text", "generated_title", "generated_summary"],
     },
-    "timeline_generation": {
-        "name": "时间线生成默认模板",
-        "content_type": DEFAULT_CONTENT_TYPE,
-        "system": "你是一个新闻事件脉络编辑助手。请按发布时间梳理多源新闻，形成事件脉络时间线。",
-        "user": (
-            "请根据以下新闻条目梳理事件脉络时间线，按事件时间排序。\n\n"
-            "新闻条目：\n{news_items}"
-        ),
-        "variables": ["news_items"],
-    },
     "ai_chat": {
         "name": "AI 对话默认模板",
         "content_type": DEFAULT_CONTENT_TYPE,

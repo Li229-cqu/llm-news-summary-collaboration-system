@@ -61,8 +61,29 @@ function statusCnLabel(s: string | number) {
   return map[String(s)] || String(s) || '未知'
 }
 function contentTypeCn(t: string) {
-  const map: Record<string, string> = { news: '新闻', post: '帖子', comment: '评论', timeline: '时间线', topic: '话题' }
+  const map: Record<string, string> = {
+    news: '新闻',
+    paper: '学术论文',
+    novel: '小说',
+    doc: '企业文档',
+    post: '帖子',
+    comment: '评论',
+    topic: '话题',
+  }
   return map[t] || t
+}
+
+function contentTypeTag(t: string) {
+  const map: Record<string, 'primary' | 'success' | 'info' | 'warning' | 'danger' | ''> = {
+    news: 'success',
+    paper: 'primary',
+    novel: 'info',
+    doc: 'info',
+    post: '',
+    comment: 'warning',
+    topic: '',
+  }
+  return map[t] ?? 'info'
 }
 
 const colorMap: Record<string, string> = { low: '#67c23a', medium: '#e6a23c', high: '#f56c6c', unknown: '#909399' }
@@ -299,7 +320,6 @@ const summaryCards = computed(() => {
     { key: 'content', title: '内容总量', value: o?.total_news ?? '-', hint: '新闻内容', icon: Files, bg: iconBg('#f0fdf4', 'rgba(34, 197, 94, 0.14)'), color: '#16a34a' },
     { key: 'community', title: '社区互动', value: o ? totalPosts + totalComments : '-', hint: `帖子 ${o?.total_posts ?? '-'} / 评论 ${o?.total_comments ?? '-'}`, icon: Message, bg: iconBg('#fefce8', 'rgba(234, 179, 8, 0.14)'), color: '#ca8a04' },
     { key: 'ai', title: 'AI 生成', value: o?.ai_generate_count ?? '-', hint: '生成记录 / 调用次数', icon: TrendCharts, bg: iconBg('#f5f3ff', 'rgba(139, 92, 246, 0.16)'), color: '#8b5cf6' },
-    { key: 'timeline', title: 'Timeline', value: o?.timeline_count ?? '-', hint: '已生成事件线', icon: DataBoard, bg: iconBg('#ecfeff', 'rgba(8, 145, 178, 0.16)'), color: '#0891b2' },
     { key: 'pending', title: '待处理', value: o?.pending_count ?? '-', hint: '新闻 / 帖子 / 评论待审', icon: Warning, bg: iconBg('#fff7ed', 'rgba(234, 88, 12, 0.16)'), color: '#ea580c' },
   ]
 })
@@ -567,9 +587,11 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize))
         <el-select v-model="overviewType" placeholder="内容类型" clearable style="width: 130px" @change="loadContentOverview(true)">
           <el-option label="全部" value="" />
           <el-option label="新闻" value="news" />
+          <el-option label="学术论文" value="paper" />
+          <el-option label="小说" value="novel" />
+          <el-option label="企业文档" value="doc" />
           <el-option label="帖子" value="post" />
           <el-option label="评论" value="comment" />
-          <el-option label="时间线" value="timeline" />
           <el-option label="话题" value="topic" />
         </el-select>
         <el-select v-model="overviewStatus" placeholder="状态" clearable style="width: 110px" @change="loadContentOverview(true)">
@@ -585,7 +607,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize))
       <el-table :data="contentItems" v-loading="overviewTabLoading" empty-text="暂无内容" size="small">
         <el-table-column prop="content_type" label="类型" width="80">
           <template #default="{ row }">
-            <el-tag size="small" :type="row.content_type === 'news' ? 'success' : row.content_type === 'post' ? '' : row.content_type === 'comment' ? 'warning' : 'info'">
+            <el-tag size="small" :type="contentTypeTag(row.content_type)">
               {{ contentTypeCn(row.content_type) }}
             </el-tag>
           </template>

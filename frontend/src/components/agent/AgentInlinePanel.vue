@@ -327,46 +327,7 @@ function formatMs(ms: number): string {
             </div>
           </template>
 
-          <!-- Step 5: 话题匹配 -->
-          <template v-if="step.name === 'match_topic'">
-            <div class="output-section">
-              <div class="output-tags">
-                <el-tag type="danger" effect="dark" size="small" v-if="step.output.primary_topic">
-                  {{ step.output.primary_topic }}
-                </el-tag>
-                <el-tag
-                  v-for="(t, i) in (step.output.secondary_topics || [])"
-                  :key="i"
-                  effect="plain"
-                  size="small"
-                >{{ t }}</el-tag>
-              </div>
-              <span v-if="step.output.confidence" class="output-meta">
-                置信度: {{ (step.output.confidence * 100).toFixed(0) }}%
-                <template v-if="step.output.topic_category"> · {{ step.output.topic_category }}</template>
-              </span>
-            </div>
-          </template>
-
-          <!-- Step 6: 时间线适配 -->
-          <template v-if="step.name === 'judge_timeline'">
-            <div class="output-section">
-              <p class="output-text">
-                <el-tag :type="step.output.is_timely ? 'success' : 'warning'" size="small">
-                  {{ step.output.is_timely ? '✅ 符合时效' : '⚠️ 需更新' }}
-                </el-tag>
-                <template v-if="step.output.time_sensitivity">
-                  · 敏感度: <strong>{{ step.output.time_sensitivity }}</strong>
-                </template>
-                <template v-if="step.output.recommended_position">
-                  · 推荐: {{ step.output.recommended_position }}
-                </template>
-              </p>
-              <p v-if="step.output.reason" class="output-text output-text--dim">{{ step.output.reason }}</p>
-            </div>
-          </template>
-
-          <!-- Step 7: 一致性检查（简洁模式 — Top-K 关键问题） -->
+          <!-- Step 5: 一致性检查（简洁模式 — Top-K 关键问题） -->
           <template v-if="step.name === 'check_consistency'">
             <Step7SummaryPanel :consistency-data="step.output" />
 
@@ -388,7 +349,7 @@ function formatMs(ms: number): string {
             </div>
           </template>
 
-          <!-- Step 8: 编辑建议 -->
+          <!-- Step 6: 编辑建议 -->
           <template v-if="step.name === 'edit_suggestions'">
             <div class="output-section">
               <ul class="suggestion-list">
@@ -418,7 +379,7 @@ function formatMs(ms: number): string {
     <!-- ═══════════════════════════════════════════════════ -->
     <div v-if="store.status === 'idle'" class="agent-empty">
       <p class="agent-empty__title">AI 新闻智能编辑</p>
-      <p class="agent-empty__desc">8 步流水线：正文清洗 → 关键词提取 + 六要素识别 → 标题摘要生成 → 话题匹配 + 时间线适配 → 一致性检查 → 编辑建议</p>
+      <p class="agent-empty__desc">6 步流水线：正文清洗 → 关键词提取 + 六要素识别 → 标题摘要生成 → 一致性检查 → 编辑建议</p>
       <p class="agent-empty__hint">输入新闻文本后点击上方按钮启动</p>
     </div>
 
@@ -429,7 +390,7 @@ function formatMs(ms: number): string {
       <el-alert
         title="流水线执行完成"
         type="success"
-        :description="`全部 8 步已完成，总耗时 ${formatMs(totalLatency)}。可在右侧查看完整结果。`"
+        :description="`全部 6 步已完成，总耗时 ${formatMs(totalLatency)}。可在右侧查看完整结果。`"
         show-icon
         :closable="false"
       />

@@ -31,6 +31,7 @@ from app.modules.profile.schema import (
     PageAnalyses,
     BrowseHistoryItem,
     CommentRecordItem,
+    ContentTypeItem,
     DailyActivityItem,
     FavoriteItem,
     ProfileOverview,
@@ -64,6 +65,34 @@ from app.modules.profile.schema import (
 )
 
 logger = logging.getLogger(__name__)
+
+# 统一内容模型：content_type_id → 内容桶标识（用于个人中心按内容类型筛选）
+CONTENT_BUCKET_BY_TYPE_ID: dict[int, str] = {
+    1: "news",
+    2: "paper",
+    3: "doc",
+    5: "novel",
+}
+# 论文 / 小说 / 企业文档没有 category_id 时，主题与标签的兜底展示名
+CONTENT_CATEGORY_FALLBACK_SQL = (
+    "CASE n.content_type_id WHEN 2 THEN '学术论文' WHEN 5 THEN '小说' WHEN 3 THEN '企业文档' END"
+)
+# 允许的前端筛选值；news 额外兼容历史数据里 content_type_id 为空的行
+CONTENT_BUCKET_FILTER_SQL: dict[str, str] = {
+    "news": "(n.content_type_id IS NULL OR n.content_type_id = 1)",
+    "paper": "n.content_type_id = 2",
+    "novel": "n.content_type_id = 5",
+    "doc": "n.content_type_id = 3",
+}
+CONTENT_BUCKET_KEYS = tuple(CONTENT_BUCKET_FILTER_SQL.keys())
+
+
+def _content_bucket(content_type_id: Any) -> str:
+    """把 content_type_id 归一成 news / paper / doc / novel。"""
+    try:
+        return CONTENT_BUCKET_BY_TYPE_ID.get(int(content_type_id), "news")
+    except (TypeError, ValueError):
+        return "news"
 
 
 def _normalize_ai_record_source(value: Any) -> str:
@@ -227,8 +256,17 @@ def get_user_reading_records(user_id: int, days: int = 30, limit: int = 200) -> 
                 COALESCE(n.comment_count, cp.comment_count) AS comment_count,
                 COALESCE(n.favorite_count, cp.favorite_count) AS favorite_count,
 
-                COALESCE(nc.name, '未分类') AS category_name,
+                COALESCE(
+                    nc.name,
+                    CASE n.content_type_id
+                        WHEN 2 THEN '学术论文'
+                        WHEN 5 THEN '小说'
+                        WHEN 3 THEN '企业文档'
+                    END,
+                    '未分类'
+                ) AS category_name,
                 COALESCE(nc.code, '') AS category_code,
+                n.content_type_id AS content_type_id,
 
                 COALESCE(nt.topic_name, '') AS topic_name,
                 COALESCE(nt.summary, '') AS topic_summary
@@ -896,18 +934,25 @@ def _db_browse_history(
     current_user: Optional[Any] = None,
     page: int = 1,
     page_size: int = 10,
+    browse_type: str = "news",
 ) -> Dict[str, Any] | None:
     user_id = _get_current_user_id(current_user)
     if user_id is None:
         return paginate([], page=page, page_size=page_size)
 
-    # 子查询按 news_id 去重，取最新 browse_time
+    type_filter = CONTENT_BUCKET_FILTER_SQL.get(browse_type, CONTENT_BUCKET_FILTER_SQL["news"])
+
+    # 子查询按 content_id 去重，取最新 browse_time
     rows = execute_query(
-        """
+        f"""
         SELECT
             bh.content_id,
-            n.title,
-            COALESCE(nc.name, '未分类') AS category_name,
+            COALESCE(n.title, '内容已删除') AS title,
+            n.content_type_id,
+            CASE
+                WHEN n.id IS NULL THEN '内容已删除'
+                ELSE COALESCE(nc.name, {CONTENT_CATEGORY_FALLBACK_SQL}, '未分类')
+            END AS category_name,
             bh.browse_time
         FROM (
             SELECT content_id, MAX(browse_time) AS browse_time
@@ -919,23 +964,26 @@ def _db_browse_history(
         ) bh
         LEFT JOIN `content` n ON n.id = bh.content_id
         LEFT JOIN content_category nc ON nc.id = n.category_id
+        WHERE {type_filter}
         ORDER BY bh.browse_time DESC
         """,
         [user_id],
     )
     if not rows:
-        # 用户没有新闻浏览记录，返回空列表（不是 None，避免触发 mock fallback）
+        # 该类型下没有浏览记录，返回空列表（不是 None，避免触发 mock fallback）
         return paginate([], page=page, page_size=page_size)
 
     history_items = []
     for row in rows:
+        bucket = _content_bucket(row.get("content_type_id"))
         history_items.append(
             BrowseHistoryItem(
                 news_id=int(row["content_id"]),
                 title=normalize_text(row["title"]),
                 category_name=normalize_text(row["category_name"]),
                 browse_time=format_datetime(row["browse_time"]),
-                type="news",
+                type=bucket,
+                content_type_id=int(row["content_type_id"]) if row.get("content_type_id") is not None else None,
             ).dict()
         )
 
@@ -1001,13 +1049,15 @@ def get_browse_history(
     page_size: int = 10,
     browse_type: str = "news",
 ) -> Dict[str, Any]:
-    """获取用户浏览历史，支持 type=news 或 type=post。"""
+    """获取用户浏览历史，支持 type=news / paper / novel / doc / post。"""
 
     try:
         if browse_type == "post":
             result = _db_post_browse_history(current_user, page=page, page_size=page_size)
         else:
-            result = _db_browse_history(current_user, page=page, page_size=page_size)
+            result = _db_browse_history(
+                current_user, page=page, page_size=page_size, browse_type=browse_type
+            )
         if result is not None:
             return result
     except Exception as exc:  # noqa: BLE001
@@ -1053,7 +1103,7 @@ def _db_favorites(
     if user_id is None:
         return paginate([], page=page, page_size=page_size)
 
-    if target_type not in ("news", "post"):
+    if target_type not in ("post", *CONTENT_BUCKET_KEYS):
         return paginate([], page=page, page_size=page_size)
 
     if target_type == "post":
@@ -1098,14 +1148,16 @@ def _db_favorites(
 
         return paginate(favorite_items, page=page, page_size=page_size)
 
-    # target_type = 'news'
+    # target_type = news / paper / novel / doc（统一内容模型里的内容收藏）
+    type_filter = CONTENT_BUCKET_FILTER_SQL.get(target_type, CONTENT_BUCKET_FILTER_SQL["news"])
     rows = execute_query(
-        """
+        f"""
         SELECT
             n.id AS content_id,
             n.title,
             n.summary,
-            COALESCE(nc.name, '未分类') AS category_name,
+            n.content_type_id,
+            COALESCE(nc.name, {CONTENT_CATEGORY_FALLBACK_SQL}, '未分类') AS category_name,
             n.source,
             n.publish_time,
             f.created_at AS favorited_at
@@ -1115,16 +1167,18 @@ def _db_favorites(
         WHERE f.user_id = %s
           AND f.target_type = 'news'
           AND n.status = 1
+          AND {type_filter}
         ORDER BY favorited_at DESC, f.id DESC
         """,
         [user_id],
     )
     if not rows:
-        # 用户没有新闻收藏，返回空列表（不是 None，避免触发 mock fallback）
+        # 该类型下没有收藏，返回空列表（不是 None，避免触发 mock fallback）
         return paginate([], page=page, page_size=page_size)
 
     favorite_items = []
     for row in rows:
+        bucket = _content_bucket(row.get("content_type_id"))
         favorite_items.append(
             FavoriteItem(
                 news_id=int(row["content_id"]),
@@ -1135,7 +1189,8 @@ def _db_favorites(
                 source=normalize_text(row["source"]),
                 publish_time=format_datetime(row["publish_time"]),
                 favorited_at=format_datetime(row.get("favorited_at")),
-                target_type="news",
+                target_type=bucket,
+                content_type_id=int(row["content_type_id"]) if row.get("content_type_id") is not None else None,
             ).dict()
         )
 
@@ -1146,7 +1201,7 @@ def get_favorites(
     current_user: Optional[Any] = None, page: int = 1, page_size: int = 10,
     target_type: str = "news",
 ) -> Dict[str, Any]:
-    """获取用户收藏列表，支持 target_type=news 或 post。"""
+    """获取用户收藏列表，支持 target_type=news / paper / novel / doc / post。"""
 
     try:
         result = _db_favorites(current_user, page=page, page_size=page_size, target_type=target_type)
@@ -1203,18 +1258,24 @@ def _db_comments(
     current_user: Optional[Any] = None,
     page: int = 1,
     page_size: int = 10,
+    comment_type: str = "news",
 ) -> Dict[str, Any] | None:
     user_id = _get_current_user_id(current_user)
     if user_id is None:
         return paginate([], page=page, page_size=page_size)
 
+    type_filter = CONTENT_BUCKET_FILTER_SQL.get(comment_type, CONTENT_BUCKET_FILTER_SQL["news"])
     rows = execute_query(
-        """
+        f"""
         SELECT
             c.id AS comment_id,
             c.content_id,
-            n.title AS news_title,
-            COALESCE(nc.name, '未分类') AS category_name,
+            COALESCE(n.title, '内容已删除') AS news_title,
+            n.content_type_id,
+            CASE
+                WHEN n.id IS NULL THEN '内容已删除'
+                ELSE COALESCE(nc.name, {CONTENT_CATEGORY_FALLBACK_SQL}, '未分类')
+            END AS category_name,
             c.content,
             c.like_count,
             c.status,
@@ -1223,16 +1284,18 @@ def _db_comments(
         LEFT JOIN `content` n ON n.id = c.content_id
         LEFT JOIN content_category nc ON nc.id = n.category_id
         WHERE c.user_id = %s AND c.status <> 4
+          AND {type_filter}
         ORDER BY c.created_at DESC, c.id DESC
         """,
         [user_id],
     )
     if not rows:
-        # 用户没有新闻评论记录，返回空列表（不是 None，避免触发 mock fallback）
+        # 该类型下没有评论记录，返回空列表（不是 None，避免触发 mock fallback）
         return paginate([], page=page, page_size=page_size)
 
     comment_items = []
     for row in rows:
+        bucket = _content_bucket(row.get("content_type_id"))
         comment_items.append(
             CommentRecordItem(
                 comment_id=int(row["comment_id"]),
@@ -1243,6 +1306,8 @@ def _db_comments(
                 like_count=int(row["like_count"] or 0),
                 status=int(row["status"] or 0),
                 create_time=format_datetime(row["create_time"]),
+                type=bucket,
+                content_type_id=int(row["content_type_id"]) if row.get("content_type_id") is not None else None,
             ).dict()
         )
 
@@ -1307,13 +1372,15 @@ def get_comments(
     page_size: int = 10,
     comment_type: str = "news",
 ) -> Dict[str, Any]:
-    """获取用户评论记录，支持 type=news 或 type=post。"""
+    """获取用户评论记录，支持 type=news / paper / novel / doc / post。"""
 
     try:
         if comment_type == "post":
             result = _db_post_comments(current_user, page=page, page_size=page_size)
         else:
-            result = _db_comments(current_user, page=page, page_size=page_size)
+            result = _db_comments(
+                current_user, page=page, page_size=page_size, comment_type=comment_type
+            )
         if result is not None:
             return result
     except Exception as exc:  # noqa: BLE001
@@ -1957,7 +2024,7 @@ def get_recommendations(current_user: Optional[Any] = None, limit: int = 10) -> 
 
 AI_SERVICE_URL = "http://127.0.0.1:8001"
 PROFILE_REPORT_AI_TIMEOUT = 60.0  # 长文本 LLM 生成可能需 30~50 秒
-PROMPT_VERSION = "v3_complete_7days_exclude_today"  # 修改口径/prompt 时更新，旧缓存自动失效
+PROMPT_VERSION = "v4_content_types_not_news_only"  # 修改口径/prompt 时更新，旧缓存自动失效
 
 # ── 完整报告按天内存缓存 ──
 _weekly_report_full_cache: dict[str, Any] = {}
@@ -2040,13 +2107,14 @@ def _validate_ai_analysis(ai: AiAnalysisResult, overview: dict, top_topics: list
     return passed, issues
 
 
-def _compute_input_hash(overview: dict, daily_summary: dict, top_topics: list[dict]) -> str:
+def _compute_input_hash(overview: dict, daily_summary: dict, top_topics: list[dict], content_types: list[dict] | None = None) -> str:
     """基于聚合数据计算 input_hash，数据变化时自动失效缓存。"""
     raw = json.dumps({
         "pv": PROMPT_VERSION,
         "ov": {k: overview.get(k, 0) for k in ["browse_count","favorite_count","comment_count","ai_count","active_days"]},
         "ds": {k: daily_summary.get(k, "") for k in ["most_active_date","max_daily_count"]},
         "tt": [(t.get("name",""), t.get("count",0)) for t in top_topics[:5]],
+        "ct": [(t.get("code",""), t.get("count",0)) for t in (content_types or [])],
     }, sort_keys=True)
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
@@ -2094,10 +2162,12 @@ def _save_cached_ai(user_id: int, input_hash: str, ai: AiAnalysisResult):
 def _call_ai_weekly_report(
     user_id: int, overview: dict, scores: dict, persona_title: str,
     daily_summary: dict, top_topics: list[dict], highlights: list[dict],
+    content_types: list[dict] | None = None,
     force_refresh: bool = False,
 ) -> AiAnalysisResult:
     """调用 ai-service 生成个性化周报文案，优先读缓存。"""
-    input_hash = _compute_input_hash(overview, daily_summary, top_topics)
+    content_types = content_types or []
+    input_hash = _compute_input_hash(overview, daily_summary, top_topics, content_types)
 
     # 1. 尝试读缓存（force_refresh 时跳过）
     if not force_refresh:
@@ -2110,13 +2180,14 @@ def _call_ai_weekly_report(
         "task_type": "profile_weekly_report", "range_days": 7,
         "overview": overview, "behavior_scores": scores, "persona_title": persona_title,
         "daily_summary": daily_summary, "top_topics": top_topics, "highlights": highlights,
+        "content_types": content_types,
     }
     try:
         with httpx.Client(timeout=PROFILE_REPORT_AI_TIMEOUT) as client:
             resp = client.post(f"{AI_SERVICE_URL}/ai/profile-weekly-report", json=payload, headers={"Content-Type": "application/json"})
             if resp.status_code != 200:
                 logger.warning("AI service HTTP %d: %s", resp.status_code, resp.text[:100])
-                return _ai_fallback(overview, daily_summary, top_topics, persona_title, scores)
+                return _ai_fallback(overview, daily_summary, top_topics, persona_title, scores, content_types)
             data = resp.json().get("data", {})
             quality = data.get("quality", {})
             pa = data.get("page_analyses", {}) or {}
@@ -2140,13 +2211,13 @@ def _call_ai_weekly_report(
                 return result
             else:
                 logger.warning("AI validation failed, fallback: %s", "; ".join(issues))
-                return _ai_fallback(overview, daily_summary, top_topics, persona_title, scores)
+                return _ai_fallback(overview, daily_summary, top_topics, persona_title, scores, content_types)
     except Exception as e:
         logger.warning("AI service failed: %s", e)
-        return _ai_fallback(overview, daily_summary, top_topics, persona_title, scores)
+        return _ai_fallback(overview, daily_summary, top_topics, persona_title, scores, content_types)
 
 
-def _generate_analysis_texts(overview: dict, scores: dict, daily_summary: dict, topic_rank: list, active_days: int) -> dict:
+def _generate_analysis_texts(overview: dict, scores: dict, daily_summary: dict, topic_rank: list, active_days: int, content_types: list | None = None) -> dict:
     """规则生成图表解读文字。"""
     reading = scores.get("reading", 0)
     collecting = scores.get("collecting", 0)
@@ -2161,7 +2232,7 @@ def _generate_analysis_texts(overview: dict, scores: dict, daily_summary: dict, 
     elif max_dim == interaction and interaction >= 60:
         behavior_text = "你的社区互动得分最高，喜欢通过评论和他人交流，这让阅读更有深度。"
     elif max_dim == ai and ai >= 60:
-        behavior_text = "你的 AI 使用得分最高，智能摘要已经成为你高效处理信息的得力工具。"
+        behavior_text = "你的 AI 使用得分最高，智能处理已经成为你高效处理内容的得力工具。"
     else:
         behavior_text = "你的各项行为较为均衡，正在逐步建立自己的阅读节奏。"
 
@@ -2183,6 +2254,12 @@ def _generate_analysis_texts(overview: dict, scores: dict, daily_summary: dict, 
             if names:
                 topic_text += f'，兴趣集中在{"、".join(names)}'
         topic_text += '。'
+    if content_types:
+        type_names = [f"{t.name} {t.count}" for t in content_types if t.count > 0]
+        if len(type_names) >= 2:
+            topic_text += f'本周阅读覆盖{"、".join(type_names)}，内容形态并不单一。'
+        elif type_names:
+            topic_text += f'本周阅读集中在{type_names[0]}上。'
 
     return {
         "profile_analysis": behavior_text,
@@ -2204,11 +2281,11 @@ def _build_narrative_highlights(overview: dict, daily_summary: dict, topic_rank:
     if topic_rank:
         top = topic_rank[0]
         if top.name != "其他":
-            result.append({"icon": "📌", "label": "关注主题", "value": top.name, "desc": f"浏览 {top.count} 个相关内容", "narrative": f'你本周最关注「{top.name}」类内容，共浏览 {top.count} 个相关新闻与帖子。'})
+            result.append({"icon": "📌", "label": "关注主题", "value": top.name, "desc": f"浏览 {top.count} 个相关内容", "narrative": f'你本周最关注「{top.name}」类内容，共浏览 {top.count} 个相关内容。'})
 
     ai_count = overview.get("ai_count", 0)
     if ai_count > 0:
-        result.append({"icon": "🤖", "label": "AI 使用", "value": f"{ai_count} 次", "desc": "AI 已成为你的信息处理助手", "narrative": f"你本周使用 AI 摘要 {ai_count} 次，AI 已成为你高效处理信息的得力助手。"})
+        result.append({"icon": "🤖", "label": "AI 使用", "value": f"{ai_count} 次", "desc": "AI 已成为你的信息处理助手", "narrative": f"你本周使用 AI 处理 {ai_count} 次，AI 已成为你高效处理信息的得力助手。"})
 
     fav_count = overview.get("favorite_count", 0)
     if fav_count > 0:
@@ -2222,26 +2299,30 @@ def _build_narrative_highlights(overview: dict, daily_summary: dict, topic_rank:
 
 def _ai_fallback(
     overview: dict, daily_summary: dict, top_topics: list[dict],
-    persona_title: str, scores: dict,
+    persona_title: str, scores: dict, content_types: list[dict] | None = None,
 ) -> AiAnalysisResult:
     """AI 服务不可用时，用规则生成 AI 分析结果（含长文本）。"""
     topics = [t.get("name", "") for t in top_topics[:3] if t.get("name")]
     topics_str = "、".join(topics) if topics else "多种内容"
+    type_str = "、".join(
+        f"{t.get('name', '')} {t.get('count', 0)}" for t in (content_types or []) if t.get("count", 0) > 0
+    )
+    composition = f"（本周阅读覆盖 {type_str}）" if type_str else ""
     r = scores.get("reading", 0); a = scores.get("ai_usage", 0)
     c = scores.get("collecting", 0); i = scores.get("interaction", 0)
 
     return AiAnalysisResult(
         enabled=True, source="fallback",
-        summary=f"过去 7 天，你有 {daily_summary.get('active_days', 0)} 天留下阅读足迹，共浏览 {overview.get('browse_count', 0)} 个内容，最常关注 {topics_str}，并使用 AI 生成了 {overview.get('ai_count', 0)} 次摘要。",
-        insights=[f"你本周阅读了 {overview.get('browse_count', 0)} 个内容，探索欲很强，保持这份好奇心吧。" if r >= 60 else "继续关注感兴趣的主题，阅读量会逐步提升。", f"你已经习惯使用 AI 摘要来辅助阅读，这是处理信息的聪明方式。" if a >= 60 else "试试用 AI 摘要来快速了解长文章的核心内容。", f"你收藏了 {overview.get('favorite_count', 0)} 条内容，善于沉淀有价值的信息。" if c >= 50 else "遇到感兴趣的内容可以收藏起来方便回顾。"],
-        suggestions=["试试用 AI 摘要来快速了解长文章的核心内容，节省阅读时间。" if a < 50 else "继续借助 AI 工具提升阅读效率，了解更多领域的新闻。", "遇到感兴趣的内容可以收藏起来，方便以后回顾，构建自己的知识库。" if c < 50 else "继续保持内容沉淀习惯，你的收藏夹正在成为有价值的知识库。"],
+        summary=f"过去 7 天，你有 {daily_summary.get('active_days', 0)} 天留下阅读足迹，共浏览 {overview.get('browse_count', 0)} 个内容，最常关注 {topics_str}，并使用 AI 处理了 {overview.get('ai_count', 0)} 次。",
+        insights=[f"你本周阅读了 {overview.get('browse_count', 0)} 个内容，探索欲很强，保持这份好奇心吧。" if r >= 60 else "继续关注感兴趣的主题，阅读量会逐步提升。", f"你已经习惯用 AI 来处理内容，这是提升信息效率的聪明方式。" if a >= 60 else "试试用 AI 处理来快速抓住长内容的核心。", f"你收藏了 {overview.get('favorite_count', 0)} 条内容，善于沉淀有价值的信息。" if c >= 50 else "遇到感兴趣的内容可以收藏起来方便回顾。"],
+        suggestions=["试试用 AI 处理来快速抓住长文章与论文的核心，节省时间。" if a < 50 else "继续借助 AI 工具提升阅读效率，把触角伸向更多领域。", "遇到感兴趣的内容可以收藏起来，方便以后回顾，构建自己的知识库。" if c < 50 else "继续保持内容沉淀习惯，你的收藏夹正在成为有价值的知识库。"],
         page_analyses=PageAnalyses(
-            overview=f"本周你共浏览了 {overview.get('browse_count', 0)} 个内容，活跃 {daily_summary.get('active_days', 0)} 天。{'你的阅读探索欲很强，' if r >= 60 else ''}{'同时积极使用 AI 工具辅助理解，' if a >= 60 else ''}展现出主动获取信息与借助智能工具提升效率的阅读风格。从行为画像来看，你在平台上正在建立清晰的个人阅读节奏。",
-            trajectory=f"近 7 天中你有 {daily_summary.get('active_days', 0)} 天保持阅读，{daily_summary.get('most_active_date', '')} 达到本周峰值，单日浏览 {daily_summary.get('max_daily_count', 0)} 次。你最关注 {topics_str}，体现出对现实议题和行业趋势的持续兴趣。阅读节奏比较稳定，建议继续保持每日浏览的习惯。",
-            conclusion=f"这一周你在平台上留下了清晰的阅读轨迹：共浏览 {overview.get('browse_count', 0)} 个内容，收藏 {overview.get('favorite_count', 0)} 条，发表 {overview.get('comment_count', 0)} 次评论，使用 AI 摘要 {overview.get('ai_count', 0)} 次。这些行为构成了你本周的阅读画像。继续保持好奇心，系统会为你沉淀更完整的个人阅读档案。",
+            overview=f"本周你共浏览了 {overview.get('browse_count', 0)} 个内容{composition}，活跃 {daily_summary.get('active_days', 0)} 天。{'你的阅读探索欲很强，' if r >= 60 else ''}{'同时积极使用 AI 工具辅助理解，' if a >= 60 else ''}展现出主动获取信息与借助智能工具提升效率的阅读风格。从行为画像来看，你在平台上正在建立清晰的个人阅读节奏。",
+            trajectory=f"近 7 天中你有 {daily_summary.get('active_days', 0)} 天保持阅读，{daily_summary.get('most_active_date', '')} 达到本周峰值，单日浏览 {daily_summary.get('max_daily_count', 0)} 次。你最关注 {topics_str}，体现出稳定的兴趣取向。阅读节奏比较稳定，建议继续保持每日浏览的习惯。",
+            conclusion=f"这一周你在平台上留下了清晰的阅读轨迹：共浏览 {overview.get('browse_count', 0)} 个内容，收藏 {overview.get('favorite_count', 0)} 条，发表 {overview.get('comment_count', 0)} 次评论，使用 AI 处理 {overview.get('ai_count', 0)} 次。这些行为构成了你本周的阅读画像。继续保持好奇心，系统会为你沉淀更完整的个人阅读档案。",
         ),
         reading_style="你更像一位以主动探索为主、善于借助 AI 工具提升信息处理效率的读者。" if r >= 60 and a >= 60 else "你正在逐步建立自己的阅读节奏，是一位有潜力的成长型读者。",
-        closing=f"作为「{persona_title}」，你在 {topics_str} 等方向留下了本周的阅读足迹。每一篇新闻、每一次收藏和每一条评论，都在丰富你的阅读画像。下周继续探索，系统会为你生成更完整的个人阅读报告。",
+        closing=f"作为「{persona_title}」，你在 {topics_str} 等方向留下了本周的阅读足迹。每一篇内容、每一次收藏和每一条评论，都在丰富你的阅读画像。下周继续探索，系统会为你生成更完整的个人阅读报告。",
         quality_score=0.5,
     )
 
@@ -2309,9 +2390,36 @@ def get_weekly_report(current_user: Optional[Any] = None, force_refresh: bool = 
     # 浏览内容数（去重）
     news_browse = execute_one(
         """SELECT COUNT(DISTINCT content_id) AS cnt FROM browse_history
-           WHERE user_id=%s AND content_id>0 AND browse_time>=%s
+           WHERE user_id=%s AND content_id>0 AND browse_time>=%s AND browse_time<%s
              AND (target_type='news' OR target_type IS NULL OR target_type='')""",
-        [user_id, start_date_str],
+        [user_id, start_date_str, end_exclusive],
+    )
+
+    # 内容类型构成（新闻 / 学术论文 / 小说 / 社区帖子 等）
+    content_type_rows = execute_query(
+        """
+        SELECT code, COUNT(DISTINCT key_id) AS cnt, COUNT(DISTINCT book_key) AS books
+        FROM (
+            SELECT
+                CASE
+                    WHEN bh.target_type = 'post' THEN 'post'
+                    WHEN n.content_type_id = 2 THEN 'paper'
+                    WHEN n.content_type_id = 5 THEN 'novel'
+                    WHEN n.content_type_id = 3 THEN 'doc'
+                    ELSE 'article'
+                END AS code,
+                CASE WHEN bh.target_type = 'post'
+                     THEN CONCAT('p', bh.target_id)
+                     ELSE CONCAT('c', bh.content_id) END AS key_id,
+                CASE WHEN n.content_type_id = 5
+                     THEN JSON_UNQUOTE(JSON_EXTRACT(n.extra_json, '$.book_key')) END AS book_key
+            FROM browse_history bh
+            LEFT JOIN `content` n ON n.id = bh.content_id
+            WHERE bh.user_id = %s AND bh.browse_time >= %s AND bh.browse_time < %s
+        ) t
+        GROUP BY code
+        """,
+        [user_id, start_date_str, end_exclusive],
     )
     post_browse = execute_one(
         """SELECT COUNT(DISTINCT target_id) AS cnt FROM browse_history
@@ -2344,12 +2452,52 @@ def get_weekly_report(current_user: Optional[Any] = None, force_refresh: bool = 
     )
     comment_count = int((nc or {}).get("cnt") or 0) + int((pc or {}).get("cnt") or 0)
 
-    # AI 记录
+    # AI 记录：单篇摘要生成 + 任务编排（AI 处理）跑批，两者都算「用了一次 AI」
     ai_row = execute_one(
         "SELECT COUNT(*) AS cnt FROM ai_generate_record WHERE user_id=%s AND status=1 AND created_at>=%s AND created_at<%s",
         [user_id, start_date_str, end_exclusive],
     )
     ai_count = int((ai_row or {}).get("cnt") or 0)
+    try:
+        flow_row = execute_one(
+            "SELECT COUNT(*) AS cnt FROM task_execution WHERE user_id=%s AND status='completed' AND created_at>=%s AND created_at<%s",
+            [user_id, start_date_str, end_exclusive],
+        )
+        ai_count += int((flow_row or {}).get("cnt") or 0)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("读取任务编排执行记录失败，AI 计数仅统计摘要生成：%s", exc)
+
+    # 内容类型构成（按去重内容数算占比，小说额外给出「本 / 回」）
+    _type_meta = {
+        "article": "新闻",
+        "paper": "学术论文",
+        "novel": "小说",
+        "doc": "企业文档",
+        "post": "社区帖子",
+    }
+    _type_order = {"article": 0, "paper": 1, "novel": 2, "doc": 3, "post": 4}
+    _type_raw = []
+    for row in content_type_rows or []:
+        code = normalize_text(row.get("code")) or "article"
+        cnt = int(row.get("cnt") or 0)
+        if cnt <= 0:
+            continue
+        books = int(row.get("books") or 0) if code == "novel" else 0
+        _type_raw.append((code, cnt, books))
+    _type_total = sum(cnt for _, cnt, _ in _type_raw)
+    content_types: list[ContentTypeItem] = []
+    for code, cnt, books in sorted(_type_raw, key=lambda x: (-x[1], _type_order.get(x[0], 9))):
+        name = _type_meta.get(code, code)
+        extra = ""
+        if code == "novel" and books > 0:
+            extra = f"来自 {books} 本书"
+        content_types.append(ContentTypeItem(
+            code=code,
+            name=name,
+            count=cnt,
+            percent=int(round(cnt / _type_total * 100)) if _type_total else 0,
+            extra=extra,
+        ))
 
     total_browse_actions = sum(int(r["cnt"]) for r in daily_rows)
     active_days = len(daily_rows)
@@ -2408,11 +2556,11 @@ def get_weekly_report(current_user: Optional[Any] = None, force_refresh: bool = 
         persona_title = "新晋观察者"
         persona_desc = "你刚开始探索平台，继续保持好奇，未来会生成更丰富的阅读画像。"
     elif ai_score >= 65 and reading_score >= 50:
-        persona_title = "AI驱动型新闻探索者"
+        persona_title = "AI 驱动的探索型读者"
         persona_desc = "你的阅读探索和 AI 使用较突出，善于借助智能工具提升阅读效率。"
     elif max_score == reading_score and reading_score >= 55:
-        persona_title = "新闻探索者"
-        persona_desc = "你热衷于浏览各类新闻内容，保持对世界的好奇心是你的标签。"
+        persona_title = "内容探索者"
+        persona_desc = "你热衷于浏览各类内容，保持对世界的好奇心是你的标签。"
     elif max_score == scores_for_persona["collecting"] and collect_score >= 50:
         persona_title = "内容收藏家"
         persona_desc = "你善于发现并保存有价值的内容，收藏夹是你的知识库。"
@@ -2423,30 +2571,47 @@ def get_weekly_report(current_user: Optional[Any] = None, force_refresh: bool = 
         persona_title = "全能型信息管理者"
         persona_desc = "你在阅读、收藏、互动和 AI 使用上都表现活跃，是平台的全能型用户。"
     else:
-        persona_title = "新闻探索者"
-        persona_desc = "你热衷于浏览各类新闻内容，保持对世界的好奇心是你的标签。"
+        persona_title = "内容探索者"
+        persona_desc = "你热衷于浏览各类内容，保持对世界的好奇心是你的标签。"
 
     # ---- 一句话总结 ----
     most_active_display = max_date[-5:] if max_date else ""
     summary_parts = [f"过去 7 天，你有 {active_days} 天留下阅读足迹"]
     if browse_count > 0:
         summary_parts.append(f"共浏览 {browse_count} 个内容")
+    if content_types:
+        summary_parts.append(
+            "其中" + "、".join(f"{t.name} {t.count}" for t in content_types if t.count > 0)
+        )
     if favorite_count > 0:
         summary_parts.append(f"收藏 {favorite_count} 条")
     if ai_count > 0:
-        summary_parts.append(f"使用 AI 生成 {ai_count} 次摘要")
+        summary_parts.append(f"使用 AI 处理 {ai_count} 次")
     summary_text = "，".join(summary_parts) + "。"
 
     # ---- 主题排行 ----
     topic_rows = execute_query(
         """
-        SELECT COALESCE(nc.name, '未分类') AS name, COUNT(DISTINCT bh.content_id) AS cnt
-        FROM browse_history bh
-        LEFT JOIN `content` n ON n.id=bh.content_id
-        LEFT JOIN content_category nc ON nc.id=n.category_id
-        WHERE bh.user_id=%s AND bh.content_id>0 AND bh.browse_time>=%s AND bh.browse_time<%s
-          AND (bh.target_type='news' OR bh.target_type IS NULL OR bh.target_type='')
-        GROUP BY nc.id, nc.name ORDER BY cnt DESC LIMIT 10
+        SELECT name, COUNT(DISTINCT content_id) AS cnt
+        FROM (
+            SELECT
+                COALESCE(
+                    nc.name,
+                    CASE n.content_type_id
+                        WHEN 2 THEN '学术论文'
+                        WHEN 5 THEN '小说'
+                        WHEN 3 THEN '企业文档'
+                    END,
+                    '未分类'
+                ) AS name,
+                bh.content_id AS content_id
+            FROM browse_history bh
+            LEFT JOIN `content` n ON n.id=bh.content_id
+            LEFT JOIN content_category nc ON nc.id=n.category_id
+            WHERE bh.user_id=%s AND bh.content_id>0 AND bh.browse_time>=%s AND bh.browse_time<%s
+              AND (bh.target_type='news' OR bh.target_type IS NULL OR bh.target_type='')
+        ) t
+        GROUP BY name ORDER BY cnt DESC LIMIT 10
         """,
         [user_id, start_date_str, end_exclusive],
     )
@@ -2507,7 +2672,7 @@ def get_weekly_report(current_user: Optional[Any] = None, force_refresh: bool = 
     if ai_count > 0:
         highlights.append(WeeklyReportHighlight(
             label="AI 使用", value=f"{ai_count} 次",
-            desc="你本周使用了 AI 摘要工具" if ai_count > 0 else ""
+            desc="你本周使用了 AI 摘要与智能处理"
         ))
     if favorite_count > 0:
         highlights.append(WeeklyReportHighlight(
@@ -2524,6 +2689,7 @@ def get_weekly_report(current_user: Optional[Any] = None, force_refresh: bool = 
         daily_summary={"active_days": active_days, "most_active_date": max_date, "max_daily_count": max_count},
         top_topics=[{"name": t.name, "count": t.count, "percent": t.percent} for t in topic_rank[:5]],
         highlights=[{"label": h.label, "value": h.value, "desc": h.desc} for h in highlights],
+        content_types=[{"code": t.code, "name": t.name, "count": t.count, "percent": t.percent} for t in content_types],
     )
 
     # 生成图表解读文字
@@ -2533,6 +2699,7 @@ def get_weekly_report(current_user: Optional[Any] = None, force_refresh: bool = 
         daily_summary={"most_active_date": max_date, "max_daily_count": max_count},
         topic_rank=topic_rank,
         active_days=active_days,
+        content_types=content_types,
     )
     analysis_texts = AnalysisTexts(
         profile_analysis=analysis_texts_data["profile_analysis"],
@@ -2563,6 +2730,7 @@ def get_weekly_report(current_user: Optional[Any] = None, force_refresh: bool = 
         ),
         daily_activity=[DailyActivityItem(date=d["date"], count=d["count"]) for d in daily_list],
         topic_rank=topic_rank,
+        content_types=content_types,
         highlights=[
             WeeklyReportHighlight(icon=h["icon"], label=h["label"], value=h["value"], desc=h["desc"], narrative=h["narrative"])
             for h in narrative_highlights

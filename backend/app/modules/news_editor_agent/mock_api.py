@@ -32,10 +32,8 @@ STEP_META_MOCK: List[Dict[str, Any]] = [
     {"name": "extract_keywords",   "label": "关键词提取",   "order": 2},
     {"name": "extract_elements",   "label": "六要素识别",   "order": 3},
     {"name": "generate_title_summary", "label": "标题摘要生成", "order": 4},
-    {"name": "match_topic",        "label": "话题匹配",     "order": 5},
-    {"name": "judge_timeline",     "label": "时间线适配",   "order": 6},
-    {"name": "check_consistency",  "label": "一致性检查",   "order": 7},
-    {"name": "edit_suggestions",   "label": "编辑建议生成", "order": 8},
+    {"name": "check_consistency",  "label": "一致性检查",   "order": 5},
+    {"name": "edit_suggestions",   "label": "编辑建议生成", "order": 6},
 ]
 
 
@@ -161,19 +159,6 @@ MOCK_STEP_OUTPUTS: Dict[str, Dict[str, Any]] = {
         "summary_short": "今年前五个月，我国新能源汽车销量达224.7万辆，同比增长46.8%，市场占有率达27.7%。多家车企在固态电池领域取得突破，能量密度突破500Wh/kg。",
         "summary_long": "据中国汽车工业协会最新数据，今年前五个月全国新能源汽车销量达224.7万辆，同比增长46.8%，市场占有率达27.7%。在技术创新方面，固态电池能量密度已突破500Wh/kg，预计明年搭载于高端车型，续航里程将突破1000公里。充电基础设施累计达630万台，同比增长56%。业内预计全年销量有望突破500万辆，继续保持全球领先地位。",
         "selected_title_index": 0,
-    },
-    "match_topic": {
-        "primary_topic": "新能源汽车产业",
-        "secondary_topics": ["固态电池技术", "汽车工业", "清洁能源"],
-        "confidence": 0.92,
-        "topic_category": "科技/产业",
-    },
-    "judge_timeline": {
-        "is_timely": True,
-        "time_sensitivity": "high",
-        "recommended_position": "头条/要闻区",
-        "expiration_hours": 48,
-        "reason": "涉及最新产业数据与技术突破，时效性强",
     },
     "check_consistency": {
         "risk_level": "low",

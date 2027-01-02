@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /** AgentDAGView — DAG 流水线可视化图（Phase 4）。
  *
- * 使用 SVG 绘制 8 节点 DAG 执行图：
- *   Step1 → [Step2 ∥ Step3] → Step4 → [Step5 ∥ Step6] → Step7 → Step8
+ * 使用 SVG 绘制 6 节点 DAG 执行图：
+ *   Step1 → [Step2 ∥ Step3] → Step4 → Step5 → Step6
  *
  * 双模式：
  *   - Live 模式：通过 props.steps 接收 SSE 实时驱动的步骤状态
@@ -70,7 +70,7 @@ const displaySteps = computed<DAGStep[]>(() => {
   return []
 })
 
-// ── DAG 拓扑：每个节点的 (col, row) 在 3×6 网格中的位置 ──
+// ── DAG 拓扑：每个节点的 (col, row) 在 3×5 网格中的位置 ──
 interface NodeLayout { col: number; row: number; label: string }
 
 const LAYOUT: Record<string, NodeLayout> = {
@@ -78,15 +78,13 @@ const LAYOUT: Record<string, NodeLayout> = {
   extract_keywords:    { col: 0, row: 1, label: '关键词提取' },
   extract_elements:    { col: 2, row: 1, label: '六要素识别' },
   generate_title_summary: { col: 1, row: 2, label: '标题摘要生成' },
-  match_topic:         { col: 0, row: 3, label: '话题匹配' },
-  judge_timeline:      { col: 2, row: 3, label: '时间线适配' },
-  check_consistency:   { col: 1, row: 4, label: '一致性检查' },
-  edit_suggestions:    { col: 1, row: 5, label: '使用建议生成' },
+  check_consistency:   { col: 1, row: 3, label: '一致性检查' },
+  edit_suggestions:    { col: 1, row: 4, label: '使用建议生成' },
 }
 
 // ── SVG 画布计算（响应式网格）──
 const GRID_COLS = 3
-const GRID_ROWS = 6
+const GRID_ROWS = 5
 const NODE_W = 160
 const NODE_H = 62
 const PADDING = 44
@@ -114,15 +112,10 @@ const edges = computed<Edge[]>(() => {
   e.push({ from: 'extract_keywords', to: 'generate_title_summary', points: linePoints('extract_keywords', 'generate_title_summary') })
   e.push({ from: 'extract_elements', to: 'generate_title_summary', points: linePoints('extract_elements', 'generate_title_summary') })
 
-  // Step4 → Step5, Step4 → Step6
-  e.push({ from: 'generate_title_summary', to: 'match_topic', points: linePoints('generate_title_summary', 'match_topic') })
-  e.push({ from: 'generate_title_summary', to: 'judge_timeline', points: linePoints('generate_title_summary', 'judge_timeline') })
+  // Step4 → Step5
+  e.push({ from: 'generate_title_summary', to: 'check_consistency', points: linePoints('generate_title_summary', 'check_consistency') })
 
-  // Step5 → Step7, Step6 → Step7
-  e.push({ from: 'match_topic', to: 'check_consistency', points: linePoints('match_topic', 'check_consistency') })
-  e.push({ from: 'judge_timeline', to: 'check_consistency', points: linePoints('judge_timeline', 'check_consistency') })
-
-  // Step7 → Step8
+  // Step5 → Step6
   e.push({ from: 'check_consistency', to: 'edit_suggestions', points: linePoints('check_consistency', 'edit_suggestions') })
 
   return e

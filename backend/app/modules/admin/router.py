@@ -42,12 +42,6 @@ from app.modules.admin.schema import (
     AdminTopicOptions,
     AdminTopicPayload,
     AdminTopicStatusRequest,
-    AdminTimelineActionResult,
-    AdminTimelineDetailResponse,
-    AdminTimelineListResponse,
-    AdminTimelineListParams,
-    AdminTimelineOptionsResponse,
-    AdminTimelineSourceNewsResponse,
     AdminUserActionResult,
     AdminUserDetail,
     AdminUserListResponse,
@@ -141,13 +135,6 @@ from app.modules.admin.service import (
     update_admin_hot_topic_rank,
     update_admin_topic,
     update_admin_topic_status,
-    get_admin_timeline_options,
-    get_admin_timeline_list,
-    get_admin_timeline_detail,
-    admin_timeline_generate,
-    admin_timeline_refresh,
-    admin_timeline_delete_cache,
-    get_admin_timeline_source_news,
     get_user_options,
     get_user_detail,
     change_user_role,
@@ -1000,87 +987,6 @@ async def admin_topic_unbind_news(
     _: UserInfo = Depends(require_editor_or_admin),
 ) -> ApiResponse[AdminTopicActionResult]:
     data = unbind_admin_topic_news(topic_id, request)
-    return success_response(data)
-
-
-# ── M8: Timeline Management ──────────────────────────────────────
-
-
-@router.get('/timelines/options', response_model=ApiResponse[AdminTimelineOptionsResponse])
-async def admin_timeline_options(
-    _: UserInfo = Depends(require_editor_or_admin),
-) -> ApiResponse[AdminTimelineOptionsResponse]:
-    data = get_admin_timeline_options()
-    return success_response(data)
-
-
-@router.get('/timelines', response_model=ApiResponse[AdminTimelineListResponse])
-async def admin_timeline_list(
-    keyword: str | None = Query(default=None),
-    generate_status: str | None = Query(default=None),
-    news_count_type: str | None = Query(default=None),
-    has_cache: bool | None = Query(default=None),
-    cache_error: bool | None = Query(default=None),
-    start_time: str | None = Query(default=None),
-    end_time: str | None = Query(default=None),
-    page: int = Query(1, ge=1),
-    page_size: int = Query(10, ge=1, le=100),
-    _: UserInfo = Depends(require_editor_or_admin),
-) -> ApiResponse[AdminTimelineListResponse]:
-    data = get_admin_timeline_list(
-        keyword=keyword, generate_status=generate_status,
-        news_count_type=news_count_type, has_cache=has_cache,
-        cache_error=cache_error, start_time=start_time,
-        end_time=end_time, page=page, page_size=page_size,
-    )
-    return success_response(data)
-
-
-@router.get('/timelines/{topic_id}', response_model=ApiResponse[AdminTimelineDetailResponse])
-async def admin_timeline_detail(
-    topic_id: int, _: UserInfo = Depends(require_editor_or_admin),
-) -> ApiResponse[AdminTimelineDetailResponse]:
-    data = get_admin_timeline_detail(topic_id)
-    return success_response(data)
-
-
-@router.get('/timelines/{topic_id}/source-news', response_model=ApiResponse[AdminTimelineSourceNewsResponse])
-async def admin_timeline_source_news(
-    topic_id: int,
-    keyword: str | None = Query(default=None),
-    status: int | None = Query(default=None),
-    page: int = Query(1, ge=1),
-    page_size: int = Query(10, ge=1, le=100),
-    _: UserInfo = Depends(require_editor_or_admin),
-) -> ApiResponse[AdminTimelineSourceNewsResponse]:
-    data = get_admin_timeline_source_news(
-        topic_id=topic_id, keyword=keyword, status=status,
-        page=page, page_size=page_size,
-    )
-    return success_response(data)
-
-
-@router.post('/timelines/{topic_id}/generate', response_model=ApiResponse[AdminTimelineActionResult])
-async def admin_timeline_generate_endpoint(
-    topic_id: int, _: UserInfo = Depends(require_editor_or_admin),
-) -> ApiResponse[AdminTimelineActionResult]:
-    data = await admin_timeline_generate(topic_id)
-    return success_response(data)
-
-
-@router.post('/timelines/{topic_id}/refresh', response_model=ApiResponse[AdminTimelineActionResult])
-async def admin_timeline_refresh_endpoint(
-    topic_id: int, _: UserInfo = Depends(require_editor_or_admin),
-) -> ApiResponse[AdminTimelineActionResult]:
-    data = await admin_timeline_refresh(topic_id)
-    return success_response(data)
-
-
-@router.delete('/timelines/{topic_id}/cache', response_model=ApiResponse[AdminTimelineActionResult])
-async def admin_timeline_delete_cache_endpoint(
-    topic_id: int, _: UserInfo = Depends(require_editor_or_admin),
-) -> ApiResponse[AdminTimelineActionResult]:
-    data = admin_timeline_delete_cache(topic_id)
     return success_response(data)
 
 

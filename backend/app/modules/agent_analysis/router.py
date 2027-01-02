@@ -77,7 +77,7 @@ async def get_task_dag(
 
     返回完整的 DAG 拓扑图数据：
     - nodes: 8 个步骤节点（含状态/耗时/token/provider）
-    - edges: 9 条依赖关系边（clean→[keywords∥elements]→title_summary→[topic∥timeline]→consistency→edit_suggestions）
+    - edges: 6 条依赖关系边（clean→[keywords∥elements]→title_summary→consistency→edit_suggestions）
     """
     _ = current_user
     data = AnalysisService.get_task_dag(task_id)

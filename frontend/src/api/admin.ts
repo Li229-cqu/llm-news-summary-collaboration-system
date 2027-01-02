@@ -11,14 +11,12 @@ export interface AdminDashboard {
   today_news_count?: number
   today_user_count?: number
   ai_call_count?: number
-  timeline_error_count?: number
   // M13: trend-oriented fields
   today_new_users?: number
   active_users_7d?: number
   today_review_done?: number
   today_ai_calls?: number
   avg_response_ms?: number | null
-  timeline_pending_count?: number
   pending_total?: number
 }
 
@@ -1009,173 +1007,6 @@ export async function unbindAdminTopicNews(topicId: number, newsIds: number[]): 
   return request.post(`/api/admin/topics/${topicId}/unbind-news`, { news_ids: newsIds })
 }
 
-// ── M8: Admin Timeline Management ─────────────────────────────
-
-export interface AdminTimelineSupport {
-  event_timeline_table_supported: boolean
-  timeline_generate_supported: boolean
-  timeline_cache_supported: boolean
-}
-
-export interface AdminTimelineOptionsResponse {
-  status_options: Array<{ label: string; value: string }>
-  news_count_options: Array<{ label: string; value: string }>
-  support: AdminTimelineSupport
-}
-
-export interface AdminTimelineSummary {
-  topic_count: number
-  generated_count: number
-  not_generated_count: number
-  failed_count: number
-  insufficient_news_count: number
-  cache_error_count: number
-}
-
-export interface AdminTimelineItem {
-  topic_id: number
-  topic_name: string
-  keyword_list: string[]
-  news_count: number
-  generate_status: string
-  generate_status_label: string
-  cache_status: string
-  cache_status_label: string
-  source_news_count: number
-  generated_at?: string | null
-  updated_at?: string | null
-}
-
-export interface AdminTimelineListResponse {
-  items: AdminTimelineItem[]
-  total: number
-  page: number
-  page_size: number
-  summary: AdminTimelineSummary
-}
-
-export interface AdminTimelineNodeItem {
-  event_id: number
-  event_time: string
-  event_title: string
-  event_summary: string
-  source_news_id: number
-  source_title: string
-  source_name: string
-  event_type: string
-  importance: number
-}
-
-export interface AdminTimelineCacheCheck {
-  json_valid: boolean
-  source_news_valid: boolean
-  missing_source_news_ids: number[]
-  message: string
-}
-
-export interface AdminTimelineDetailResponse {
-  topic_id: number
-  topic_name: string
-  keyword_list: string[]
-  generate_status: string
-  generate_status_label: string
-  generated_at?: string | null
-  updated_at?: string | null
-  source_news_ids: number[]
-  timeline_nodes: AdminTimelineNodeItem[]
-  source_news: Array<Record<string, unknown>>
-  overview: string
-  cache_check: AdminTimelineCacheCheck
-  raw_json: string
-}
-
-export interface AdminTimelineSourceNewsItem {
-  id: number
-  title: string
-  source: string
-  publish_time?: string | null
-  status: number
-  status_label: string
-  in_source_news_ids: boolean
-}
-
-export interface AdminTimelineSourceNewsResponse {
-  topic_id: number
-  topic_name: string
-  items: AdminTimelineSourceNewsItem[]
-  total: number
-  page: number
-  page_size: number
-}
-
-export interface AdminTimelineActionResult {
-  topic_id: number
-  action: string
-  updated: boolean
-  generate_status: string
-  generate_status_label: string
-  message: string
-}
-
-export interface AdminTimelineQueryParams {
-  keyword?: string
-  generate_status?: string
-  news_count_type?: string
-  has_cache?: boolean | null
-  cache_error?: boolean | null
-  start_time?: string
-  end_time?: string
-  page?: number
-  page_size?: number
-}
-
-export async function getAdminTimelineOptions(): Promise<AdminTimelineOptionsResponse> {
-  return request.get('/api/admin/timelines/options')
-}
-
-export async function getAdminTimelineList(params: AdminTimelineQueryParams = {}): Promise<AdminTimelineListResponse> {
-  return request.get('/api/admin/timelines', {
-    params: {
-      keyword: params.keyword || undefined,
-      generate_status: params.generate_status || undefined,
-      news_count_type: params.news_count_type || undefined,
-      has_cache: params.has_cache ?? undefined,
-      cache_error: params.cache_error ?? undefined,
-      start_time: params.start_time || undefined,
-      end_time: params.end_time || undefined,
-      page: params.page ?? 1,
-      page_size: params.page_size ?? 10,
-    },
-  })
-}
-
-export async function getAdminTimelineDetail(topicId: number): Promise<AdminTimelineDetailResponse> {
-  return request.get(`/api/admin/timelines/${topicId}`)
-}
-
-export async function getAdminTimelineSourceNews(topicId: number, params: { keyword?: string; status?: number | null; page?: number; page_size?: number } = {}): Promise<AdminTimelineSourceNewsResponse> {
-  return request.get(`/api/admin/timelines/${topicId}/source-news`, {
-    params: {
-      keyword: params.keyword || undefined,
-      status: params.status ?? undefined,
-      page: params.page ?? 1,
-      page_size: params.page_size ?? 10,
-    },
-  })
-}
-
-export async function generateAdminTimeline(topicId: number): Promise<AdminTimelineActionResult> {
-  return request.post(`/api/admin/timelines/${topicId}/generate`)
-}
-
-export async function refreshAdminTimeline(topicId: number): Promise<AdminTimelineActionResult> {
-  return request.post(`/api/admin/timelines/${topicId}/refresh`)
-}
-
-export async function clearAdminTimelineCache(topicId: number): Promise<AdminTimelineActionResult> {
-  return request.delete(`/api/admin/timelines/${topicId}/cache`)
-}
-
 // M11: System Operations & Operation Logs
 
 export interface AdminOpsStatusPart {
@@ -1363,7 +1194,6 @@ export interface AdminAnalyticsOverview {
   total_posts: number
   total_comments: number
   ai_generate_count: number
-  timeline_count: number
   pending_count: number
 }
 

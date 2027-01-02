@@ -40,8 +40,7 @@ INSERT IGNORE INTO `user` (`id`, `username`, `password`, `nickname`, `role`, `av
 
 -- 5. 可编排处理节点
 -- 只补缺失节点，不覆盖库里已有定义（当前 6 个节点由迁移 035 维护）。
--- 注意：这里不再插入 timeline（脉络梳理）节点——项目已决定把它从编排里移除，
--- 事件脉络只保留独立 /timeline 模块呈现。
+-- 注意：这里不再插入 timeline（脉络梳理）节点——事件脉络功能已整体下线。
 INSERT IGNORE INTO `task_node` (`node_key`, `name`, `category`, `description`, `ai_function`, `sort`, `enabled`) VALUES
   ('summarize',     '标题摘要生成', 'generation', '生成候选标题与长短摘要',     'generate-title-summary', 1, 1),
   ('quality_check', '内容质检',     'check',      '一致性与风险检查',           'check-consistency',      2, 1),

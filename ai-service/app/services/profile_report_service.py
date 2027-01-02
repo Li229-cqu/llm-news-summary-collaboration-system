@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 # ── Prompt 模板 ─────────────────────────────────────────────
 
-SYSTEM_PROMPT = """你是一个新闻阅读平台的"阅读周报生成助手"。请根据用户截至昨日的最近完整 7 天行为数据（不含今天实时行为），生成丰富、自然、像 App 周报的个性化分析。
+SYSTEM_PROMPT = """你是一个内容阅读平台的"阅读周报生成助手"。平台的内容不止新闻，还包括学术论文、小说等长内容与社区帖子。请根据用户截至昨日的最近完整 7 天行为数据（不含今天实时行为），生成丰富、自然、像 App 周报的个性化分析。
 
 【规则】
 1. 只能基于提供的数据生成文案，不能编造数字、主题或事实。
@@ -28,6 +28,7 @@ SYSTEM_PROMPT = """你是一个新闻阅读平台的"阅读周报生成助手"�
 3. 语气温和亲切，像朋友写的阅读总结，不要像后台数据分析报告。
 4. 不要提"超过多少用户"或用户排名，不要夸张评价。
 5. 文案应丰富、有内容，不要一句话草草了事。每个字段请尽量写满建议字数。
+6. 描述阅读对象时用"内容""文章""论文""小说""帖子"等具体说法，不要一律说成"新闻"；有内容类型构成数据时，要结合它来写。
 
 【输出格式】
 {
@@ -37,7 +38,7 @@ SYSTEM_PROMPT = """你是一个新闻阅读平台的"阅读周报生成助手"�
   "persona_description": "一段 50~120 字的用户画像描述",
   "page_analyses": {
     "overview": "100~200字，第1页用：解释用户本周整体阅读身份、行为画像和核心特点",
-    "trajectory": "120~220字，第2页用：分析阅读节奏、活跃模式、兴趣主题倾向",
+    "trajectory": "120~220字，第2页用：分析阅读节奏、活跃模式、兴趣主题与内容类型倾向",
     "conclusion": "120~240字，第3页用：总结本周高光、AI使用、内容沉淀，给出积极展望"
   },
   "reading_style": "一句20~60字的话，描述用户阅读风格，如'你更像一位以主动探索为主、善于借助AI工具提升效率的读者'",
@@ -60,6 +61,12 @@ def build_prompt(data: ProfileReportRequest) -> str:
         f"{h.get('label', '')}：{h.get('value', '')}" for h in data.highlights
     )
 
+    type_items = [
+        f"{t.get('name', '')} {t.get('count', 0)}（{t.get('percent', 0)}%）"
+        for t in (data.content_types or []) if t.get("count", 0) > 0
+    ]
+    types_str = "、".join(type_items) if type_items else "暂无内容类型数据"
+
     return f"""以下是用户近 {data.range_days} 天的阅读行为数据，请据此生成周报文案。
 
 【用户画像称号】{data.persona_title}
@@ -68,8 +75,11 @@ def build_prompt(data: ProfileReportRequest) -> str:
 - 浏览内容数：{ov.get('browse_count', 0)}
 - 收藏数：{ov.get('favorite_count', 0)}
 - 评论数：{ov.get('comment_count', 0)}
-- AI 摘要使用次数：{ov.get('ai_count', 0)}
+- AI 处理使用次数（含摘要生成与多任务编排）：{ov.get('ai_count', 0)}
 - 活跃天数：{ov.get('active_days', 0)}
+
+【阅读的内容类型】
+- {types_str}
 
 【行为画像评分（0~100）】
 - 阅读探索：{scores.get('reading', 0)}
@@ -209,7 +219,7 @@ def _fallback_page_trajectory(data) -> str:
 
 def _fallback_page_conclusion(data) -> str:
     ov = data.overview
-    return f'这一周你在平台上留下了清晰的阅读轨迹：共浏览 {ov.get("browse_count", 0)} 个内容，收藏 {ov.get("favorite_count", 0)} 条，发表 {ov.get("comment_count", 0)} 次评论，使用 AI 摘要 {ov.get("ai_count", 0)} 次。这些行为构成了你本周的阅读画像。继续保持好奇心，系统会为你沉淀更完整的个人阅读档案。'
+    return f'这一周你在平台上留下了清晰的阅读轨迹：共浏览 {ov.get("browse_count", 0)} 个内容，收藏 {ov.get("favorite_count", 0)} 条，发表 {ov.get("comment_count", 0)} 次评论，使用 AI 处理 {ov.get("ai_count", 0)} 次。这些行为构成了你本周的阅读画像。继续保持好奇心，系统会为你沉淀更完整的个人阅读档案。'
 
 
 def _fallback_reading_style(data) -> str:
@@ -225,7 +235,7 @@ def _fallback_closing(data) -> str:
     title = data.persona_title
     topics = [t.get("name", "") for t in data.top_topics[:2] if t.get("name")]
     ts = "、".join(topics) if topics else "感兴趣的方向"
-    return f'作为「{title}」，你在 {ts} 等方向留下了本周的阅读足迹。每一篇新闻、每一次收藏和每一条评论，都在丰富你的阅读画像。下周继续探索，系统会为你生成更完整的个人阅读报告。'
+    return f'作为「{title}」，你在 {ts} 等方向留下了本周的阅读足迹。每一篇内容、每一次收藏和每一条评论，都在丰富你的阅读画像。下周继续探索，系统会为你生成更完整的个人阅读报告。'
 
 
 def _fallback_page_analyses(data) -> PageAnalyses:
@@ -260,7 +270,7 @@ def _fallback_summary(data: ProfileReportRequest) -> str:
     return (
         f"过去 7 天，你有 {ds.get('active_days', ov.get('active_days', 0))} 天留下阅读足迹，"
         f"共浏览 {ov.get('browse_count', 0)} 个内容，最常关注{topics_str}，"
-        f"并使用 AI 生成了 {ov.get('ai_count', 0)} 次摘要。"
+        f"并使用 AI 处理了 {ov.get('ai_count', 0)} 次。"
     )
 
 
@@ -271,7 +281,7 @@ def _fallback_insights(data: ProfileReportRequest) -> list[str]:
     if scores.get("reading", 0) >= 60:
         insights.append(f"你本周阅读了 {ov.get('browse_count', 0)} 个内容，探索欲很强，保持这份好奇心吧。")
     if scores.get("ai_usage", 0) >= 60:
-        insights.append(f"你已经习惯使用 AI 摘要来辅助阅读，这是处理信息的聪明方式。")
+        insights.append(f"你已经习惯用 AI 来处理内容，这是提升信息效率的聪明方式。")
     if scores.get("collecting", 0) >= 50:
         insights.append(f"你收藏了 {ov.get('favorite_count', 0)} 条内容，说明你善于沉淀有价值的信息。")
     if scores.get("interaction", 0) >= 50:
@@ -287,13 +297,13 @@ def _fallback_suggestions(data: ProfileReportRequest) -> list[str]:
     scores = data.behavior_scores
     ov = data.overview
     if scores.get("ai_usage", 0) < 50:
-        suggestions.append("试试用 AI 摘要来快速了解长文章的核心内容，节省阅读时间。")
+        suggestions.append("试试用 AI 处理来快速抓住长文章与论文的核心，节省时间。")
     if scores.get("collecting", 0) < 50:
         suggestions.append("遇到感兴趣的内容可以收藏起来，方便以后回顾。")
     if ov.get("comment_count", 0) < 3:
-        suggestions.append("读完新闻后留下你的看法，和其他读者交流会让理解更深入。")
+        suggestions.append("读完一篇内容后留下你的看法，和其他读者交流会让理解更深入。")
     if not suggestions:
-        suggestions.append("继续探索更多主题，你的阅读画像会越来越完整。")
+        suggestions.append("继续在新闻、论文、小说之间探索更多主题，你的阅读画像会越来越完整。")
     if len(suggestions) < 2:
         suggestions.append("保持当前的阅读节奏，你的信息获取效率已经很不错了。")
     return suggestions[:2]

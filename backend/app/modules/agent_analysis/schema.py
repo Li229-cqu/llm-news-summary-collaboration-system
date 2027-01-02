@@ -42,7 +42,7 @@ class TaskReplayResponse(BaseModel):
 
 class ReasoningItem(BaseModel):
     """单条可解释推理。"""
-    category: str = ""       # classification | timeline | consistency
+    category: str = ""       # consistency 等推理维度
     label: str = ""          # 人类可读标签
     detail: str = ""         # 推理细节
     confidence: float = 0.0  # 该推理的可信度

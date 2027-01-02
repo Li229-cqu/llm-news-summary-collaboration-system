@@ -69,17 +69,6 @@ from app.modules.admin.schema import (
     AdminTopicStatusRequest,
     AdminTopicSummary,
     AdminTopicSupport,
-    AdminTimelineActionResult,
-    AdminTimelineCacheCheck,
-    AdminTimelineDetailResponse,
-    AdminTimelineItem,
-    AdminTimelineListResponse,
-    AdminTimelineNodeItem,
-    AdminTimelineOptionsResponse,
-    AdminTimelineSourceNewsItem,
-    AdminTimelineSourceNewsResponse,
-    AdminTimelineSummary,
-    AdminTimelineSupport,
     AdminUserActionResult,
     AdminUserBehaviorStats,
     AdminUserDetail,
@@ -230,6 +219,20 @@ def _parse_tags(value: Any) -> list[str]:
             pass
         return [item.strip() for item in text.split(',') if item.strip()]
     return [str(value)]
+
+
+def _parse_json_list(value: Any) -> list[Any]:
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+            return parsed if isinstance(parsed, list) else []
+        except (json.JSONDecodeError, TypeError):
+            return []
+    return []
 
 
 def _normalize_media_json(value: Any) -> Any:
@@ -2500,10 +2503,6 @@ def get_dashboard() -> AdminDashboard:
                 avg_ms = (row or {}).get('avg_ms')
                 if avg_ms is not None:
                     avg_response_ms = int(round(avg_ms))
-        timeline_pending = 0
-        if _ops_table_exists('event_timeline'):
-            row = execute_one("SELECT COUNT(*) AS total FROM event_timeline WHERE generate_status != 'generated'")
-            timeline_pending = int((row or {}).get('total') or 0)
 
         result = AdminDashboard(
             user_count=user_count,
@@ -2520,7 +2519,6 @@ def get_dashboard() -> AdminDashboard:
             today_review_done=today_review_done,
             today_ai_calls=today_ai_calls,
             avg_response_ms=avg_response_ms,
-            timeline_pending_count=timeline_pending,
             pending_total=pending_total,
         )
         _dashboard_cache = copy.deepcopy(result)
@@ -3006,7 +3004,6 @@ FUNCTION_TYPE_LABELS: Dict[str, str] = {
     'keyword_extraction': '关键词提取',
     'element_extraction': '要素提取',
     'consistency_check': '一致性检查',
-    'timeline_generation': '时间线生成',
     'ai_chat': 'AI 对话',
 }
 
@@ -3183,9 +3180,7 @@ def get_ai_call_records(
     params: List[Any] = []
 
     if function_type:
-        if function_type == 'timeline_generation':
-            conditions.append("agr.source = 'timeline'")
-        elif function_type == 'ai_chat':
+        if function_type == 'ai_chat':
             conditions.append("agr.source = 'ai_chat'")
         else:
             conditions.append('agr.summary_type = %s')
@@ -3291,551 +3286,19 @@ def get_ai_call_records(
 
 def _map_source_to_function_type(source: str, summary_type: str) -> str:
     """Map source+summary_type to a function_type label."""
-    if source == 'timeline':
-        return 'timeline_generation'
     if source == 'ai_chat':
         return 'ai_chat'
     return summary_type or 'unknown'
-
-
-# ══════════════════════════════════════════════════════════════════
-# M8: AdminTimeline service
-# ══════════════════════════════════════════════════════════════════
-
-import json as _json
-
-TIMELINE_STATUS_LABELS: dict[str, str] = {
-    'not_generated': '未生成',
-    'generated': '已生成（AI）',
-    'generated (fallback)': '已生成（规则）',
-    'failed': '生成失败',
-    'generating': '生成中',
-}
-
-CACHE_STATUS_LABELS: dict[str, str] = {
-    'normal': '正常',
-    'no_cache': '无缓存',
-    'json_error': 'JSON 异常',
-    'source_mismatch': '来源新闻不匹配',
-}
-
-
-def _admin_parse_json_list(value: Any) -> list[Any]:
-    if value is None:
-        return []
-    if isinstance(value, list):
-        return value
-    if isinstance(value, str):
-        try:
-            parsed = _json.loads(value)
-            return parsed if isinstance(parsed, list) else []
-        except (_json.JSONDecodeError, TypeError):
-            return []
-    return []
-
-
-def _admin_timeline_cache_check(topic_id: int) -> AdminTimelineCacheCheck:
-    row = execute_one(
-        'SELECT timeline_json, source_content_ids FROM event_timeline WHERE topic_id = %s',
-        [topic_id],
-    )
-    if row is None:
-        return AdminTimelineCacheCheck(
-            json_valid=False,
-            source_news_valid=False,
-            missing_source_news_ids=[],
-            message='无缓存',
-        )
-
-    json_valid = True
-    source_news_valid = True
-    missing_ids: list[int] = []
-
-    timeline_json = row.get('timeline_json')
-    try:
-        if isinstance(timeline_json, str):
-            parsed = _json.loads(timeline_json)
-            json_valid = isinstance(parsed, list)
-    except (_json.JSONDecodeError, TypeError):
-        json_valid = False
-
-    source_news_ids = _admin_parse_json_list(row.get('source_news_ids'))
-    if source_news_ids:
-        placeholders = ','.join(['%s'] * len(source_news_ids))
-        actual_rows = execute_query(
-            f'SELECT id FROM `content` WHERE id IN ({placeholders})',
-            source_news_ids,
-        )
-        actual_ids = {int(r['id']) for r in actual_rows}
-        missing_ids = sorted(set(source_news_ids) - actual_ids)
-        source_news_valid = len(missing_ids) == 0
-
-    if not json_valid:
-        return AdminTimelineCacheCheck(
-            json_valid=False,
-            source_news_valid=source_news_valid,
-            missing_source_news_ids=missing_ids,
-            message='Timeline JSON 解析失败',
-        )
-    if not source_news_valid:
-        return AdminTimelineCacheCheck(
-            json_valid=True,
-            source_news_valid=False,
-            missing_source_news_ids=missing_ids,
-            message=f'来源新闻不匹配，缺失 {len(missing_ids)} 条',
-        )
-    return AdminTimelineCacheCheck(
-        json_valid=True,
-        source_news_valid=True,
-        missing_source_news_ids=[],
-        message='缓存正常',
-    )
-
-
-def get_admin_timeline_options() -> dict[str, Any]:
-    return AdminTimelineOptionsResponse(
-        status_options=[
-            {'label': '已生成（AI）', 'value': 'generated'},
-            {'label': '已生成（规则）', 'value': 'generated (fallback)'},
-            {'label': '未生成', 'value': 'not_generated'},
-            {'label': '生成失败', 'value': 'failed'},
-            {'label': '生成中', 'value': 'generating'},
-        ],
-        news_count_options=[
-            {'label': '不限', 'value': ''},
-            {'label': '少于 2 篇', 'value': 'less_than_2'},
-            {'label': '2 篇及以上', 'value': '2_or_more'},
-        ],
-        support=AdminTimelineSupport(
-            event_timeline_table_supported=True,
-            timeline_generate_supported=True,
-            timeline_cache_supported=True,
-        ),
-    ).model_dump()
-
-
-def get_admin_timeline_list(
-    keyword: str | None = None,
-    generate_status: str | None = None,
-    news_count_type: str | None = None,
-    has_cache: bool | None = None,
-    cache_error: bool | None = None,
-    start_time: str | None = None,
-    end_time: str | None = None,
-    page: int = 1,
-    page_size: int = 10,
-) -> dict[str, Any]:
-    conditions: list[str] = []
-    params: list[Any] = []
-
-    if keyword:
-        conditions.append(
-            '(nt.topic_name LIKE %s OR nt.summary LIKE %s OR nt.keyword_list LIKE %s)'
-        )
-        kw = f'%{keyword}%'
-        params.extend([kw, kw, kw])
-
-    if start_time:
-        conditions.append('COALESCE(et.updated_at, nt.updated_at) >= %s')
-        params.append(start_time)
-    if end_time:
-        conditions.append('COALESCE(et.updated_at, nt.updated_at) <= %s')
-        params.append(end_time)
-
-    where_sql = ''
-    if conditions:
-        where_sql = 'WHERE ' + ' AND '.join(conditions)
-
-    # Build full list by joining news_topic + news count + event_timeline
-    count_sql = f'''
-        SELECT COUNT(*) AS total
-        FROM content_topic nt
-        LEFT JOIN event_timeline et ON et.topic_id = nt.id
-        {where_sql}
-    '''
-    total_row = execute_one(count_sql, params)
-    total = int((total_row or {}).get('total') or 0)
-
-    offset = (max(page, 1) - 1) * max(page_size, 1)
-    rows = execute_query(
-        f'''
-        SELECT
-            nt.id AS topic_id,
-            nt.topic_name,
-            nt.keyword_list,
-            nt.updated_at AS topic_updated_at,
-            et.id AS et_id,
-            et.timeline_json,
-            et.source_content_ids,
-            et.generate_status,
-            et.generated_at,
-            et.updated_at AS et_updated_at
-        FROM content_topic nt
-        LEFT JOIN event_timeline et ON et.topic_id = nt.id
-        {where_sql}
-        ORDER BY COALESCE(et.updated_at, nt.updated_at) DESC, nt.id DESC
-        LIMIT %s OFFSET %s
-        ''',
-        params + [max(page_size, 1), offset],
-    )
-
-    items: list[dict[str, Any]] = []
-    topic_count = 0
-    generated_count = 0
-    not_generated_count = 0
-    failed_count = 0
-    insufficient_news_count = 0
-    cache_error_count = 0
-
-    for r in rows:
-        tid = int(r['topic_id'])
-        et_status_raw = str(r.get('generate_status') or '')
-
-        # Determine true generate status
-        if et_status_raw and et_status_raw != 'generating':
-            if et_status_raw in ('generated',):
-                gs = 'generated'
-            elif et_status_raw in ('mock',):
-                gs = 'generated (fallback)'
-            elif et_status_raw in ('failed',):
-                gs = 'failed'
-            elif et_status_raw == 'generating':
-                gs = 'generating'
-            else:
-                gs = 'generated' if et_status_raw == 'success' else et_status_raw
-        elif et_status_raw == 'generating':
-            gs = 'generating'
-        else:
-            gs = 'not_generated'
-
-        # Determine cache status
-        source_news_ids = _admin_parse_json_list(r.get('source_news_ids'))
-        src_count = len(source_news_ids)
-
-        if et_status_raw == '' or r.get('et_id') is None:
-            cs = 'no_cache'
-        else:
-            tl = r.get('timeline_json')
-            json_ok = True
-            try:
-                if isinstance(tl, str):
-                    _json.loads(tl)
-                elif tl is None:
-                    json_ok = False
-            except (_json.JSONDecodeError, TypeError):
-                json_ok = False
-
-            if not json_ok:
-                cs = 'json_error'
-                cache_error_count += 1
-            elif not source_news_ids:
-                cs = 'source_mismatch'
-                cache_error_count += 1
-            else:
-                cs = 'normal'
-
-        # Count news for this topic
-        news_row = execute_one('SELECT COUNT(*) AS cnt FROM `content` WHERE topic_id = %s', [tid])
-        news_cnt = int((news_row or {}).get('cnt') or 0)
-
-        # Apply post-filtering
-        if generate_status and gs != generate_status:
-            continue
-        if news_count_type == 'less_than_2' and news_cnt >= 2:
-            continue
-        if news_count_type == '2_or_more' and news_cnt < 2:
-            continue
-        if has_cache is True and cs == 'no_cache':
-            continue
-        if has_cache is False and cs != 'no_cache':
-            continue
-        if cache_error is True and cs not in ('json_error', 'source_mismatch'):
-            continue
-        if cache_error is False and cs in ('json_error', 'source_mismatch'):
-            continue
-
-        items.append(AdminTimelineItem(
-            topic_id=tid,
-            topic_name=str(r.get('topic_name') or ''),
-            keyword_list=_admin_parse_json_list(r.get('keyword_list')),
-            news_count=news_cnt,
-            generate_status=gs,
-            generate_status_label=TIMELINE_STATUS_LABELS.get(gs, gs),
-            cache_status=cs,
-            cache_status_label=CACHE_STATUS_LABELS.get(cs, cs),
-            source_news_count=src_count,
-            generated_at=format_datetime(r.get('generated_at')) or None,
-            updated_at=format_datetime(r.get('et_updated_at') or r.get('topic_updated_at')) or None,
-        ).model_dump())
-
-        topic_count += 1
-        if gs in ('generated', 'generated (fallback)'):
-            generated_count += 1
-        elif gs == 'not_generated':
-            not_generated_count += 1
-        elif gs == 'failed':
-            failed_count += 1
-        if news_cnt < 2:
-            insufficient_news_count += 1
-
-    # After filtering, we need to re-count total (this is approximate since post-filtering
-    # but it's the simplest approach for admin tooling)
-    total_filtered = len(items)
-
-    # Slice for pagination
-    start_idx = (max(page, 1) - 1) * max(page_size, 1)
-    items_sliced = items[start_idx:start_idx + max(page_size, 1)]
-
-    summary = AdminTimelineSummary(
-        topic_count=topic_count,
-        generated_count=generated_count,
-        not_generated_count=not_generated_count,
-        failed_count=failed_count,
-        insufficient_news_count=insufficient_news_count,
-        cache_error_count=cache_error_count,
-    )
-
-    return AdminTimelineListResponse(
-        items=items_sliced,
-        total=total_filtered,
-        page=max(page, 1),
-        page_size=max(page_size, 1),
-        summary=summary,
-    ).model_dump()
-
-
-def get_admin_timeline_detail(topic_id: int) -> dict[str, Any]:
-    topic = execute_one('SELECT id, topic_name, keyword_list FROM content_topic WHERE id = %s', [topic_id])
-    if topic is None:
-        raise AppException(code=404, message='话题不存在')
-
-    tl_row = execute_one(
-        'SELECT timeline_json, source_content_ids, generate_status, generated_at, updated_at, error_message '
-        'FROM event_timeline WHERE topic_id = %s',
-        [topic_id],
-    )
-
-    source_news_ids: list[int] = []
-    timeline_nodes: list[dict[str, Any]] = []
-    raw_json = ''
-    generate_status = 'not_generated'
-    generate_status_label = '未生成'
-    generated_at = None
-    updated_at = None
-
-    if tl_row:
-        generate_status = str(tl_row.get('generate_status') or 'not_generated')
-        if generate_status == 'mock':
-            generate_status = 'generated (fallback)'
-        elif generate_status in ('success',):
-            generate_status = 'generated'
-        generate_status_label = TIMELINE_STATUS_LABELS.get(generate_status, generate_status)
-        generated_at = format_datetime(tl_row.get('generated_at')) or None
-        updated_at = format_datetime(tl_row.get('updated_at')) or None
-
-        tl = tl_row.get('timeline_json')
-        if isinstance(tl, str):
-            raw_json = tl
-            try:
-                parsed = _json.loads(tl)
-                if isinstance(parsed, list):
-                    timeline_nodes = parsed
-            except (_json.JSONDecodeError, TypeError):
-                timeline_nodes = []
-        elif isinstance(tl, list):
-            raw_json = _json.dumps(tl, ensure_ascii=False)
-            timeline_nodes = tl
-
-        source_news_ids = _admin_parse_json_list(tl_row.get('source_news_ids'))
-
-    # Build source_news list
-    source_news: list[dict[str, Any]] = []
-    if source_news_ids:
-        placeholders = ','.join(['%s'] * len(source_news_ids))
-        source_news = execute_query(
-            f'SELECT id, title, source, publish_time, status FROM `content` WHERE id IN ({placeholders}) ORDER BY publish_time ASC',
-            source_news_ids,
-        )
-    else:
-        # Fallback: show all news bound to this topic
-        source_news = execute_query(
-            'SELECT id, title, source, publish_time, status FROM `content` WHERE topic_id = %s ORDER BY publish_time ASC',
-            [topic_id],
-        )
-
-    cache_check = _admin_timeline_cache_check(topic_id)
-
-    return AdminTimelineDetailResponse(
-        topic_id=int(topic['id']),
-        topic_name=str(topic['topic_name']),
-        keyword_list=_admin_parse_json_list(topic.get('keyword_list')),
-        generate_status=generate_status,
-        generate_status_label=generate_status_label,
-        generated_at=generated_at,
-        updated_at=updated_at,
-        source_news_ids=source_news_ids,
-        timeline_nodes=timeline_nodes,
-        source_news=[{
-            'id': int(n['id']),
-            'title': str(n.get('title') or ''),
-            'source': str(n.get('source') or ''),
-            'publish_time': format_datetime(n.get('publish_time')) or None,
-            'status': int(n.get('status') or 0),
-            'status_label': {0: '已下架', 1: '正常', 2: '折叠', 3: '待审核', 4: '已删除'}.get(int(n.get('status') or 0), '未知'),
-        } for n in source_news],
-        cache_check=cache_check,
-        raw_json=raw_json,
-    ).model_dump()
-
-
-def get_admin_timeline_source_news(
-    topic_id: int,
-    keyword: str | None = None,
-    status: int | None = None,
-    page: int = 1,
-    page_size: int = 10,
-) -> dict[str, Any]:
-    topic = execute_one('SELECT id, topic_name FROM content_topic WHERE id = %s', [topic_id])
-    if topic is None:
-        raise AppException(code=404, message='话题不存在')
-
-    # Get source_news_ids from cache
-    tl_row = execute_one('SELECT source_content_ids FROM event_timeline WHERE topic_id = %s', [topic_id])
-    source_ids: set[int] = set()
-    if tl_row:
-        source_ids = set(_admin_parse_json_list(tl_row.get('source_news_ids')))
-
-    conditions = ['n.topic_id = %s']
-    params: list[Any] = [topic_id]
-
-    if keyword:
-        conditions.append('(n.title LIKE %s OR n.summary LIKE %s)')
-        kw = f'%{keyword}%'
-        params.extend([kw, kw])
-    if status is not None:
-        conditions.append('n.status = %s')
-        params.append(status)
-
-    where_sql = 'WHERE ' + ' AND '.join(conditions)
-
-    total_row = execute_one(f'SELECT COUNT(*) AS total FROM `content` n {where_sql}', params)
-    total = int((total_row or {}).get('total') or 0)
-
-    offset = (max(page, 1) - 1) * max(page_size, 1)
-    rows = execute_query(
-        f'SELECT id, title, source, publish_time, status FROM `content` n {where_sql} ORDER BY n.publish_time ASC LIMIT %s OFFSET %s',
-        params + [max(page_size, 1), offset],
-    )
-
-    return AdminTimelineSourceNewsResponse(
-        topic_id=int(topic['id']),
-        topic_name=str(topic['topic_name']),
-        items=[
-            AdminTimelineSourceNewsItem(
-                id=int(r['id']),
-                title=str(r.get('title') or ''),
-                source=str(r.get('source') or ''),
-                publish_time=format_datetime(r.get('publish_time')) or None,
-                status=int(r.get('status') or 0),
-                status_label={0: '已下架', 1: '正常', 2: '折叠', 3: '待审核', 4: '已删除'}.get(int(r.get('status') or 0), '未知'),
-                in_source_news_ids=int(r['id']) in source_ids,
-            ).model_dump()
-            for r in rows
-        ],
-        total=total,
-        page=max(page, 1),
-        page_size=max(page_size, 1),
-    ).model_dump()
-
-
-async def admin_timeline_generate(topic_id: int) -> dict[str, Any]:
-    from app.modules.timeline.service import (
-        _get_topic,
-        _get_topic_news,
-        _generate_with_ai_or_fallback,
-    )
-
-    topic = _get_topic(topic_id)
-    if topic is None:
-        raise AppException(code=404, message='话题不存在')
-
-    news_rows = _get_topic_news(topic_id)[1]
-    if len(news_rows) < 2:
-        raise AppException(code=400, message='相关新闻不足：同一话题下至少需要 2 篇新闻才能生成事件脉络，当前仅有 {} 篇'.format(len(news_rows)))
-
-    result = await _generate_with_ai_or_fallback(topic, news_rows)
-
-    return AdminTimelineActionResult(
-        topic_id=topic_id,
-        action='generate',
-        updated=True,
-        generate_status=result.generate_status or 'generated',
-        generate_status_label=TIMELINE_STATUS_LABELS.get(result.generate_status or 'generated', result.generate_status or ''),
-        message='生成成功' if result.timeline else '生成完成但无节点',
-    ).model_dump()
-
-
-async def admin_timeline_refresh(topic_id: int) -> dict[str, Any]:
-    from app.modules.timeline.service import (
-        _get_topic,
-        _get_topic_news,
-        _generate_with_ai_or_fallback,
-    )
-
-    topic = _get_topic(topic_id)
-    if topic is None:
-        raise AppException(code=404, message='话题不存在')
-
-    news_rows = _get_topic_news(topic_id)[1]
-    if len(news_rows) < 2:
-        raise AppException(code=400, message='相关新闻不足：同一话题下至少需要 2 篇新闻才能生成事件脉络，当前仅有 {} 篇'.format(len(news_rows)))
-
-    result = await _generate_with_ai_or_fallback(topic, news_rows)
-
-    return AdminTimelineActionResult(
-        topic_id=topic_id,
-        action='refresh',
-        updated=True,
-        generate_status=result.generate_status or 'generated',
-        generate_status_label=TIMELINE_STATUS_LABELS.get(result.generate_status or 'generated', result.generate_status or ''),
-        message='刷新成功' if result.timeline else '刷新完成但无节点',
-    ).model_dump()
-
-
-def admin_timeline_delete_cache(topic_id: int) -> dict[str, Any]:
-    existing = execute_one('SELECT id FROM event_timeline WHERE topic_id = %s', [topic_id])
-    if existing is None:
-        return AdminTimelineActionResult(
-            topic_id=topic_id,
-            action='delete_cache',
-            updated=True,
-            generate_status='not_generated',
-            generate_status_label='未生成',
-            message='该话题没有缓存，无需清理',
-        ).model_dump()
-
-    execute_update('DELETE FROM event_timeline WHERE topic_id = %s', [topic_id])
-
-    return AdminTimelineActionResult(
-        topic_id=topic_id,
-        action='delete_cache',
-        updated=True,
-        generate_status='not_generated',
-        generate_status_label='未生成',
-        message='缓存已清理',
-    ).model_dump()
 
 # M11: System Operations & Operation Log service
 
 OPS_IMPORTANT_TABLES: list[tuple[str, str]] = [
     ('user', 'User'),
-    ('news', 'News'),
+    ('content', 'Content'),
     ('community_post', 'Community post'),
-    ('news_comment', 'News comment'),
+    ('content_comment', 'Content comment'),
     ('post_comment', 'Post comment'),
-    ('hot_topic', 'Hot topic'),
-    ('news_topic', 'News topic'),
-    ('event_timeline', 'Event timeline'),
+    ('content_topic', 'Content topic'),
     ('ai_generate_record', 'AI generate record'),
     ('system_config', 'System config'),
     ('ai_prompt_template', 'AI prompt template'),
@@ -4207,10 +3670,6 @@ def get_admin_analytics_overview(start_time: str | None = None, end_time: str | 
     if _ops_table_exists('ai_generate_record'):
         ai_generate_count = _ops_total_with_where('ai_generate_record', ai_where, ai_params)
 
-    timeline_count = 0
-    if _ops_table_exists('event_timeline'):
-        row = execute_one("SELECT COUNT(*) AS total FROM event_timeline WHERE generate_status = 'generated'")
-        timeline_count = int((row or {}).get('total') or 0)
 
     pending_count = (
         _safe_count('SELECT COUNT(*) AS total FROM `content` WHERE status = 3')
@@ -4226,7 +3685,6 @@ def get_admin_analytics_overview(start_time: str | None = None, end_time: str | 
         total_posts=total_posts,
         total_comments=total_comments,
         ai_generate_count=ai_generate_count,
-        timeline_count=timeline_count,
         pending_count=pending_count,
     ).model_dump()
 
@@ -4457,12 +3915,13 @@ def get_admin_analytics_content_overview(
 ) -> Dict[str, Any]:
     parts: list[tuple[str, str, list[Any]]] = []
 
-    # ── news ──
+    # ── content（新闻 / 学术论文 / 小说 / 企业文档，按 content_type_id 区分）──
     news_where, news_params = _analytics_time_filter(start_time, end_time, 'n.created_at')
     news_cond = _analytics_where_clause(news_where)
     extra_conds: list[str] = []
     extra_params: list[Any] = []
-    if content_type is None or content_type == 'news':
+    CONTENT_TYPE_BUCKETS = {'news', 'paper', 'novel', 'doc'}
+    if content_type is None or content_type == 'all' or content_type in CONTENT_TYPE_BUCKETS:
         if status is not None:
             extra_conds.append('n.status = %s')
             extra_params.append(status)
@@ -4470,15 +3929,33 @@ def get_admin_analytics_content_overview(
             extra_conds.append('(n.title LIKE %s OR n.summary LIKE %s)')
             kw = f'%{keyword}%'
             extra_params.extend([kw, kw])
+        if content_type in CONTENT_TYPE_BUCKETS:
+            # 统一内容模型的类型筛选：新闻兼容 content_type_id 为空的老数据
+            bucket_cond = {
+                'news': '(n.content_type_id IS NULL OR n.content_type_id = 1)',
+                'paper': 'n.content_type_id = 2',
+                'novel': 'n.content_type_id = 5',
+                'doc': 'n.content_type_id = 3',
+            }[content_type]
+            extra_conds.append(bucket_cond)
         full_where = 'WHERE ' + ' AND '.join(c for c in [news_cond] + extra_conds if c and c != '1=1')
         if not full_where.strip() or full_where.strip() == 'WHERE':
             full_where = ''
         sql = f"""
-            SELECT 'news' AS content_type, n.id, n.title, COALESCE(n.source, '') AS creator_or_source,
-                   n.status, '' AS risk_level, COALESCE(c.name, '') AS related_info,
+            SELECT
+                   CASE n.content_type_id
+                       WHEN 2 THEN 'paper' WHEN 3 THEN 'doc' WHEN 5 THEN 'novel' ELSE 'news'
+                   END AS content_type,
+                   n.id, n.title, COALESCE(n.source, '') AS creator_or_source,
+                   n.status, '' AS risk_level,
+                   COALESCE(nc.name,
+                            CASE n.content_type_id
+                                WHEN 2 THEN '学术论文' WHEN 3 THEN '企业文档' WHEN 5 THEN '小说'
+                            END,
+                            '') AS related_info,
                    n.updated_at, 'news' AS target_tab
             FROM `content` n
-            LEFT JOIN content_category c ON c.id = n.category_id
+            LEFT JOIN content_category nc ON nc.id = n.category_id
             {full_where}
         """
         parts.append(('news', sql, news_params + extra_params))
@@ -4510,9 +3987,9 @@ def get_admin_analytics_content_overview(
         """
         parts.append(('post', sql, post_params + extra_params))
 
-    # ── comment (union news_comment + post_comment) ──
+    # ── comment (union content_comment + post_comment) ──
     if content_type is None or content_type == 'comment':
-        for table, col, label in [('news_comment', 'news_id', 'news'), ('post_comment', 'post_id', 'post')]:
+        for table, col, label in [('content_comment', 'content_id', 'news'), ('post_comment', 'post_id', 'post')]:
             c_where, c_params = _analytics_time_filter(start_time, end_time, f'c.created_at')
             c_cond = _analytics_where_clause(c_where)
             extra_conds = []
@@ -4530,7 +4007,11 @@ def get_admin_analytics_content_overview(
             join_clause = "LEFT JOIN `content` n ON n.id = c.content_id" if label == 'news' else "LEFT JOIN community_post p2 ON p2.id = c.post_id"
             sql = f"""
                 SELECT 'comment' AS content_type, c.id,
-                       CONCAT(LEFT(COALESCE(c.content,''), 80), IF(LENGTH(c.content)>80,'...','')) AS title,
+                       CASE
+                           WHEN CHAR_LENGTH(TRIM(COALESCE(c.content, ''))) <= 4
+                               THEN CONCAT('（短评）', TRIM(COALESCE(c.content, '')))
+                           ELSE CONCAT(LEFT(TRIM(c.content), 80), IF(CHAR_LENGTH(c.content) > 80, '...', ''))
+                       END AS title,
                        COALESCE(u.nickname, u.username, '') AS creator_or_source,
                        c.status, '' AS risk_level,
                        {target_title} AS related_info,
@@ -4542,33 +4023,6 @@ def get_admin_analytics_content_overview(
             """
             parts.append(('comment', sql, c_params + extra_params))
 
-    # ── timeline ──
-    if content_type is None or content_type == 'timeline':
-        tl_where, tl_params = _analytics_time_filter(start_time, end_time, 'e.created_at')
-        tl_cond = _analytics_where_clause(tl_where)
-        extra_conds = []
-        extra_params = []
-        if keyword:
-            extra_conds.append('(e.error_message LIKE %s OR t.topic_name LIKE %s)')
-            kw = f'%{keyword}%'
-            extra_params.extend([kw, kw])
-        full_where = 'WHERE ' + ' AND '.join(c for c in [tl_cond] + extra_conds if c and c != '1=1')
-        if not full_where.strip() or full_where.strip() == 'WHERE':
-            full_where = ''
-        sql = f"""
-            SELECT 'timeline' AS content_type, e.id,
-                   CONCAT('Timeline #', e.topic_id) AS title,
-                   '' AS creator_or_source,
-                   CASE e.generate_status WHEN 'generated' THEN 1 WHEN 'failed' THEN 0 ELSE 3 END AS status,
-                   '' AS risk_level, COALESCE(t.topic_name, '') AS related_info,
-                   e.updated_at, 'timelines' AS target_tab
-            FROM event_timeline e
-            LEFT JOIN content_topic t ON t.id = e.topic_id
-            {full_where}
-        """
-        parts.append(('timeline', sql, tl_params + extra_params))
-
-    # ── topic ──
     if content_type is None or content_type == 'topic':
         tp_where, tp_params = _analytics_time_filter(start_time, end_time, 't.created_at')
         tp_cond = _analytics_where_clause(tp_where)

@@ -1,5 +1,5 @@
-﻿<template>
-  <main class="news-detail-page" :class="{ 'timeline-news-detail-mode': isFromTimeline }">
+<template>
+  <main class="news-detail-page">
     <el-skeleton v-if="loading" animated :rows="10" />
 
     <el-alert v-else-if="error" :title="error" type="error" show-icon>
@@ -7,7 +7,7 @@
         <div class="news-detail-page__error-actions">
           <button class="back-btn" @click="goHome">
             <span class="back-btn__arrow">←</span>
-            <span>{{ isFromTimeline ? '返回' : '返回首页' }}</span>
+            <span>返回首页</span>
           </button>
         </div>
       </template>
@@ -16,7 +16,7 @@
     <el-empty v-else-if="!newsDetail" description="新闻不存在">
       <button class="back-btn" @click="goHome">
         <span class="back-btn__arrow">←</span>
-        <span>{{ isFromTimeline ? '返回' : '返回首页' }}</span>
+        <span>返回首页</span>
       </button>
     </el-empty>
 
@@ -24,11 +24,11 @@
       <section class="news-detail-main">
         <el-card class="news-detail-card" shadow="never">
           <div class="news-detail-card__header">
-            <button class="back-btn" @click="isFromTimeline ? handleTimelineBack() : goHome()">
+            <button class="back-btn" @click="goHome">
               <span class="back-btn__arrow">←</span>
-              <span>{{ isFromTimeline ? '返回' : '返回首页' }}</span>
+              <span>返回首页</span>
             </button>
-            <div v-if="!isFromTimeline" class="news-detail-card__header-actions">
+            <div class="news-detail-card__header-actions">
               <ShareButton target-selector=".news-detail-main" :title="newsDetail?.title || ''" />
               <button class="ai-gen-btn" @click="goToPipeline">AI 处理</button>
             </div>
@@ -89,22 +89,10 @@
         </el-card>
       </section>
 
-      <aside v-if="!isFromTimeline" class="news-detail-aside">
-        <NewsDetailSidePanel
-          :recommended-news="recommendedNews"
-          :timeline-topic-id="timelineTopicId"
-          :timeline-topic-name="timelineTopicName"
-          :timeline-news-count="newsDetail?.timeline_news_count ?? 0"
-          @view-timeline="handleViewTimeline"
-        />
+      <aside class="news-detail-aside">
+        <NewsDetailSidePanel :recommended-news="recommendedNews" />
       </aside>
     </div>
-
-    <TimelineDrawer
-      v-model="timelineDrawerVisible"
-      :topic-id="selectedTopicId"
-      :topic-name="selectedTopicName"
-    />
   </main>
 </template>
 
@@ -128,7 +116,6 @@ import { useUserStore } from '@/stores/user'
 import NewsMeta from '@/components/news/NewsMeta.vue'
 import NewsDetailContent from '@/components/news/NewsDetailContent.vue'
 import NewsDetailSidePanel from '@/components/news/NewsDetailSidePanel.vue'
-import TimelineDrawer from '@/components/timeline/TimelineDrawer.vue'
 import LikeButton from '@/components/interaction/LikeButton.vue'
 import FavoriteButton from '@/components/interaction/FavoriteButton.vue'
 import ShareButton from '@/components/interaction/ShareButton.vue'
@@ -148,6 +135,7 @@ const userStore = useUserStore()
 
 type NewsDetailWithTopic = NewsDetail & { topic_id?: number | null }
 
+
 const newsDetail = ref<NewsDetailWithTopic | null>(null)
 const comments = ref<RichCommentItemData[]>([])
 const loading = ref(false)
@@ -159,18 +147,10 @@ const commentLikeLoadingId = ref<number | null>(null)
 const error = ref('')
 const commentTotal = ref(0)
 const replyingId = ref<number | null>(null)
-const timelineDrawerVisible = ref(false)
-const selectedTopicId = ref<number | string | null>(null)
-const selectedTopicName = ref('')
 const newsId = computed(() => String(route.params.id ?? '').trim())
 const commentBoxRef = ref<InstanceType<typeof CommentBox> | null>(null)
-const isFromTimeline = computed(() => route.query.from === 'timeline')
 
 const recommendedNews = computed<NewsItem[]>(() => newsDetail.value?.recommended_news ?? [])
-const timelineTopicId = computed(() => newsDetail.value?.topic_id ?? null)
-const timelineTopicName = computed(
-  () => (newsDetail.value as (NewsDetailWithTopic & { topic_name?: string }) | null)?.topic_name || newsDetail.value?.category_name || '',
-)
 
 async function loadNewsDetail() {
   if (!newsId.value) {
@@ -238,10 +218,6 @@ function goHome() {
   router.push('/home')
 }
 
-function handleTimelineBack() {
-  router.back()
-}
-
 function goToLogin() {
   router.push({
     path: '/login',
@@ -249,23 +225,6 @@ function goToLogin() {
       redirect: route.fullPath,
     },
   })
-}
-
-function handleViewTimeline() {
-  if (!userStore.isLoggedIn) {
-    ElMessage.warning('请先登录后查看事件脉络')
-    goToLogin()
-    return
-  }
-
-  if (!timelineTopicId.value) {
-    ElMessage.warning('当前新闻暂无事件脉络')
-    return
-  }
-
-  selectedTopicId.value = timelineTopicId.value
-  selectedTopicName.value = timelineTopicName.value
-  timelineDrawerVisible.value = true
 }
 
 function requireLogin() {
@@ -669,20 +628,5 @@ onMounted(() => {
     width: 100%;
     justify-content: center;
   }
-}
-
-/* ========================================
-   Timeline 来源紧凑模式
-   ======================================== */
-.timeline-news-detail-mode .news-detail-layout {
-  display: block;
-}
-
-.timeline-news-detail-mode .news-detail-main {
-  max-width: none;
-}
-
-.timeline-news-detail-mode .news-detail-card--comments {
-  display: none;
 }
 </style>

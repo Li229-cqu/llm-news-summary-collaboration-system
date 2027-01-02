@@ -13,6 +13,7 @@ class ProfileReportRequest(BaseModel):
     persona_title: str = ""
     daily_summary: dict = Field(default_factory=dict)
     top_topics: list[dict] = Field(default_factory=list)
+    content_types: list[dict] = Field(default_factory=list)
     highlights: list[dict] = Field(default_factory=list)
 
 

@@ -22,8 +22,9 @@ class BrowseHistoryItem(BaseModel):
     title: str
     category_name: str
     browse_time: str
-    # 通用字段，支持新闻浏览和帖子浏览
+    # 通用字段，支持新闻 / 论文 / 小说 / 帖子浏览
     type: str = "news"
+    content_type_id: Optional[int] = None
     target_id: Optional[int] = None
     target_title: Optional[str] = ""
 
@@ -38,6 +39,7 @@ class FavoriteItem(BaseModel):
     publish_time: str
     favorited_at: Optional[str] = None
     target_type: Optional[str] = "news"
+    content_type_id: Optional[int] = None
 
 
 class CommentRecordItem(BaseModel):
@@ -49,8 +51,9 @@ class CommentRecordItem(BaseModel):
     like_count: int
     status: int
     create_time: str
-    # 通用字段，支持新闻评论和帖子评论
+    # 通用字段，支持新闻 / 论文 / 小说 / 帖子评论
     type: str = "news"
+    content_type_id: Optional[int] = None
     target_id: Optional[int] = None
     target_title: Optional[str] = ""
 
@@ -250,6 +253,16 @@ class TopicRankItem(BaseModel):
     percent: int = 0
 
 
+class ContentTypeItem(BaseModel):
+    """阅读报告的内容类型构成（新闻 / 学术论文 / 小说 / 社区帖子 等）。"""
+
+    code: str = ""
+    name: str = ""
+    count: int = 0
+    percent: int = 0
+    extra: str = ""
+
+
 class WeeklyReportHighlight(BaseModel):
     label: str = ""
     value: str = ""
@@ -297,6 +310,7 @@ class WeeklyReportResponse(BaseModel):
     behavior_scores: WeeklyReportScores = Field(default_factory=WeeklyReportScores)
     daily_activity: List[DailyActivityItem] = Field(default_factory=list)
     topic_rank: List[TopicRankItem] = Field(default_factory=list)
+    content_types: List[ContentTypeItem] = Field(default_factory=list)
     highlights: List[WeeklyReportHighlight] = Field(default_factory=list)
     ai_analysis: AiAnalysisResult = Field(default_factory=AiAnalysisResult)
     analysis_texts: AnalysisTexts = Field(default_factory=AnalysisTexts)

@@ -25,7 +25,9 @@ import {
   type AIRecordItem,
   type BrowseHistoryItem,
   type CommentRecordItem,
+  type ContentTypeItem,
   type FavoriteItem,
+  type ProfileContentKind,
   type ProfileOverview,
   type SubscriptionCategory,
   type WeeklyReportResponse,
@@ -56,9 +58,37 @@ function saveProfileRoute() {
 const activeTab = ref('insights')
 const loadingTab = ref('')
 
-const browseType = ref<'news' | 'post'>('news')
-const favoriteType = ref<'news' | 'post'>('news')
-const commentType = ref<'news' | 'post'>('news')
+const browseType = ref<ProfileContentKind>('news')
+const favoriteType = ref<ProfileContentKind>('news')
+const commentType = ref<ProfileContentKind>('news')
+
+/** 个人中心记录筛选：新闻 / 学术论文 / 小说 / 社区帖子 */
+const RECORD_TYPE_OPTIONS: { value: ProfileContentKind; label: string }[] = [
+  { value: 'news', label: '新闻' },
+  { value: 'paper', label: '学术论文' },
+  { value: 'novel', label: '小说' },
+  { value: 'post', label: '帖子' },
+]
+
+const RECORD_KIND_LABELS: Record<string, string> = {
+  news: '新闻',
+  paper: '学术论文',
+  novel: '小说',
+  doc: '企业文档',
+  post: '帖子',
+}
+
+/** 按内容类型跳到对应详情页，避免论文 / 小说被当成新闻渲染 */
+function recordDetailPath(kind: ProfileContentKind | undefined, id: number): string {
+  if (kind === 'paper') return `/papers/${id}`
+  if (kind === 'novel') return `/novels/${id}`
+  if (kind === 'post') return `/community/posts/${id}`
+  return `/news/${id}`
+}
+
+function recordEmptyText(kind: ProfileContentKind) {
+  return `暂无${RECORD_KIND_LABELS[kind] || '内容'}浏览记录`
+}
 
 const profileOverview = ref<ProfileOverview | null>(null)
 const browseHistory = ref<BrowseHistoryItem[]>([])
@@ -69,18 +99,18 @@ const subscriptions = ref<SubscriptionCategory[]>([])
 
 const readingTags = computed(() => {
   const tags: string[] = []
-  if ((profileOverview.value?.browse_count ?? 0) > 0) tags.push('新闻探索者')
+  if ((profileOverview.value?.browse_count ?? 0) > 0) tags.push('内容探索者')
   if ((profileOverview.value?.favorite_count ?? 0) > 0) tags.push('内容收藏者')
   if ((profileOverview.value?.comment_count ?? 0) > 0) tags.push('社区互动者')
-  if ((profileOverview.value?.ai_generate_count ?? 0) > 0) tags.push('AI 摘要使用者')
+  if ((profileOverview.value?.ai_generate_count ?? 0) > 0) tags.push('AI 处理使用者')
   if (tags.length === 0) tags.push('新用户')
   return tags
 })
 
 const statCards = [
-  { key: 'history', icon: Clock, label: '浏览历史', count: () => profileOverview.value?.browse_count ?? 0, desc: '新闻与帖子浏览足迹' },
-  { key: 'favorites', icon: Star, label: '收藏记录', count: () => profileOverview.value?.favorite_count ?? 0, desc: '保存的新闻与社区帖子' },
-  { key: 'comments', icon: ChatDotRound, label: '评论记录', count: () => profileOverview.value?.comment_count ?? 0, desc: '你的新闻与社区互动' },
+  { key: 'history', icon: Clock, label: '浏览历史', count: () => profileOverview.value?.browse_count ?? 0, desc: '新闻、论文、小说与帖子浏览足迹' },
+  { key: 'favorites', icon: Star, label: '收藏记录', count: () => profileOverview.value?.favorite_count ?? 0, desc: '保存的内容与社区帖子' },
+  { key: 'comments', icon: ChatDotRound, label: '评论记录', count: () => profileOverview.value?.comment_count ?? 0, desc: '你的内容互动' },
   { key: 'ai-records', icon: MagicStick, label: 'AI生成记录', count: () => profileOverview.value?.ai_generate_count ?? 0, desc: '标题摘要生成历史' },
 ]
 
@@ -113,6 +143,31 @@ async function loadWeeklyReport() {
 
 // ===== 阅读报告辅助 computed =====
 const topicBarColors = ['#d92d20', '#e53935', '#c62828', '#ef5350', '#b71c1c', '#94a3b8']
+
+// 内容类型构成配色：新闻 / 论文 / 小说 / 文档 / 帖子
+const contentTypeColors: Record<string, string> = {
+  article: '#d92d20',
+  paper: '#2563eb',
+  novel: '#0f766e',
+  doc: '#7c3aed',
+  post: '#f59e0b',
+}
+
+const contentTypeSegments = computed(() => {
+  const list: ContentTypeItem[] = weeklyReport.value?.content_types || []
+  const total = list.reduce((sum, t) => sum + t.count, 0) || 1
+  return list.map(t => ({
+    code: t.code,
+    name: t.name,
+    count: t.count,
+    extra: t.extra,
+    pct: Math.round((t.count / total) * 1000) / 10,
+    color: contentTypeColors[t.code] || '#94a3b8',
+    tooltip: `${t.name}：${t.count} 个（${t.percent}%）`,
+  }))
+})
+
+const hasContentTypes = computed(() => contentTypeSegments.value.length > 0)
 
 const maxDailyCount = computed(() => {
   if (!weeklyReport.value) return 1
@@ -285,8 +340,8 @@ const categoryDescs: Record<string, string> = {
 
 const profileNavItems = [
   { key: 'insights', label: '阅读报告', icon: Grid, desc: '近 7 天阅读分析与建议' },
-  { key: 'history', label: '浏览记录', icon: Clock, desc: '新闻与帖子足迹' },
-  { key: 'favorites', label: '收藏记录', icon: Star, desc: '保存的新闻与帖子' },
+  { key: 'history', label: '浏览记录', icon: Clock, desc: '内容与帖子足迹' },
+  { key: 'favorites', label: '收藏记录', icon: Star, desc: '保存的内容与帖子' },
   { key: 'comments', label: '评论记录', icon: ChatDotRound, desc: '你的互动发言' },
   { key: 'ai-records', label: 'AI 生成记录', icon: MagicStick, desc: '标题摘要历史' },
 ]
@@ -350,7 +405,7 @@ function buildCategorySegments(items: BrowseHistoryItem[], defaultLabel: string,
   return result
 }
 
-const newsCategorySegments = computed(() => buildCategorySegments(newsCapsuleItems.value, '未分类新闻', CAPSULE_GRADIENTS))
+const newsCategorySegments = computed(() => buildCategorySegments(newsCapsuleItems.value, '未分类内容', CAPSULE_GRADIENTS))
 const postCategorySegments = computed(() => buildCategorySegments(postCapsuleItems.value, '帖子浏览', CAPSULE_GRADIENTS))
 const newsCapsuleTotal = computed(() => newsCategorySegments.value.reduce((s, seg) => s + seg.count, 0))
 const postCapsuleTotal = computed(() => postCategorySegments.value.reduce((s, seg) => s + seg.count, 0))
@@ -358,12 +413,18 @@ const postCapsuleTotal = computed(() => postCategorySegments.value.reduce((s, se
 async function loadBrowseCapsuleData() {
   browseCapsuleLoading.value = true
   try {
-    // 获取全部浏览记录用于分类统计（page_size=200 足够覆盖绝大多数用户）
-    const [newsRes, postRes] = await Promise.all([
+    // 获取全部内容浏览记录用于分类统计（含新闻 / 学术论文 / 小说，page_size=200 足够覆盖绝大多数用户）
+    const [newsRes, paperRes, novelRes, postRes] = await Promise.all([
       getBrowseHistory(1, 200, 'news'),
+      getBrowseHistory(1, 200, 'paper'),
+      getBrowseHistory(1, 200, 'novel'),
       getBrowseHistory(1, 200, 'post'),
     ])
-    newsCapsuleItems.value = (newsRes as any).list || []
+    newsCapsuleItems.value = [
+      ...(((newsRes as any).list || []) as BrowseHistoryItem[]),
+      ...(((paperRes as any).list || []) as BrowseHistoryItem[]),
+      ...(((novelRes as any).list || []) as BrowseHistoryItem[]),
+    ]
     postCapsuleItems.value = (postRes as any).list || []
   } catch {
     newsCapsuleItems.value = []
@@ -413,27 +474,15 @@ function goToNewsDetail(newsId: number) {
 }
 
 function handleBrowseItemClick(item: BrowseHistoryItem) {
-  if (item.type === 'post') {
-    router.push('/community')
-    return
-  }
-  router.push(`/news/${item.news_id}`)
+  router.push(recordDetailPath(item.type, item.news_id))
 }
 
 function handleCommentItemClick(item: CommentRecordItem) {
-  if (item.type === 'post') {
-    router.push('/community')
-    return
-  }
-  router.push(`/news/${item.news_id}`)
+  router.push(recordDetailPath(item.type, item.news_id))
 }
 
 function handleFavoriteClick(item: FavoriteItem) {
-  if (item.target_type === 'post') {
-    ElMessage.info('帖子详情页暂未开放')
-    return
-  }
-  router.push(`/news/${favoriteTargetId(item)}`)
+  router.push(recordDetailPath(item.target_type, favoriteTargetId(item)))
 }
 
 function favoriteTargetId(item: FavoriteItem): number {
@@ -1069,7 +1118,7 @@ onActivated(async () => {
           <div v-else-if="!weeklyReport || weeklyReport.empty" class="report-empty">
             <span class="report-empty__icon">📋</span>
             <span class="report-empty__title">最近 7 天还没有足够的阅读记录</span>
-            <span class="report-empty__hint">浏览新闻、收藏内容或使用 AI 摘要后，这里会生成你的阅读报告</span>
+            <span class="report-empty__hint">浏览新闻、论文、小说或社区帖子，收藏、评论、使用 AI 处理内容后，这里会生成你的阅读报告</span>
           </div>
 
           <!-- Report Content -->
@@ -1082,7 +1131,7 @@ onActivated(async () => {
                   <p class="report-scroll-header__eyebrow">READING REPORT</p>
                   <h1 class="report-scroll-header__title">阅读报告</h1>
                   <p class="report-scroll-header__subtitle">近 7 天阅读分析与建议</p>
-                  <p class="report-scroll-header__desc">基于你近 7 天的浏览、收藏、评论与 AI 使用行为，自动生成个性化阅读画像</p>
+                  <p class="report-scroll-header__desc">基于你近 7 天的浏览、收藏、评论与 AI 使用行为（覆盖新闻、学术论文、小说与社区内容），自动生成个性化阅读画像</p>
                 </div>
               </header>
 
@@ -1146,7 +1195,7 @@ onActivated(async () => {
                   </div>
                 </div>
                 <div class="report-page__body">
-                  <p class="page2-intro">{{ weeklyReport.ai_analysis?.page_analyses?.trajectory || ('这一周，你的阅读节奏整体较稳定，兴趣主要集中在' + (weeklyReport.topic_rank.slice(0,3).filter(t=>t.name!=='其他').map(t=>t.name).join('、') || '多个领域') + '，说明你更关注现实议题、产业变化与技术趋势。') }}</p>
+                  <p class="page2-intro">{{ weeklyReport.ai_analysis?.page_analyses?.trajectory || ('这一周，你的阅读节奏整体较稳定，兴趣主要集中在' + (weeklyReport.topic_rank.slice(0,3).filter(t=>t.name!=='其他').map(t=>t.name).join('、') || '多个领域') + '，说明你的阅读兴趣比较集中。') }}</p>
                   <div class="report-card report-card--footprint">
                     <div class="report-card__header"><span class="report-card__title">阅读足迹</span><span class="report-card__subtitle">近 7 天每日浏览次数</span></div>
                     <div class="report-card__body">
@@ -1164,6 +1213,32 @@ onActivated(async () => {
                         <span v-if="maxDailyCount>0"> · 最活跃 {{ formatWeekDate(mostActiveDate) }} · 共 <strong class="activity-summary__num">{{ weeklyReport.daily_activity.reduce((s,d)=>s+d.count,0) }}</strong> 次</span>
                       </div>
                       <div v-if="weeklyReport.analysis_texts?.activity_analysis" class="chart-insight">{{ weeklyReport.analysis_texts.activity_analysis }}</div>
+                    </div>
+                  </div>
+                  <div class="report-card report-card--types">
+                    <div class="report-card__header"><span class="report-card__title">内容类型构成</span><span class="report-card__subtitle">近 7 天浏览的内容都来自哪几类</span></div>
+                    <div class="report-card__body">
+                      <div v-if="!hasContentTypes" class="report-card__empty">暂无数据</div>
+                      <div v-else class="type-composition">
+                        <div class="type-composition__bar">
+                          <div
+                            v-for="seg in contentTypeSegments"
+                            :key="seg.code"
+                            class="type-composition__seg"
+                            :style="{ width: seg.pct + '%', background: seg.color }"
+                            :title="seg.tooltip"
+                          ></div>
+                        </div>
+                        <div class="type-composition__legend">
+                          <div v-for="seg in contentTypeSegments" :key="'lg-' + seg.code" class="type-composition__item">
+                            <span class="type-composition__dot" :style="{ background: seg.color }"></span>
+                            <span class="type-composition__name">{{ seg.name }}</span>
+                            <span class="type-composition__count"><strong>{{ seg.count }}</strong></span>
+                            <span class="type-composition__pct">{{ seg.pct }}%</span>
+                            <span v-if="seg.extra" class="type-composition__extra">{{ seg.extra }}</span>
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   </div>
                   <div class="report-card report-card--bubbles">
@@ -1261,10 +1336,10 @@ onActivated(async () => {
                 <div class="capsule-card__header">
                   <div class="capsule-card__title-row">
                     <span class="capsule-card__icon capsule-card__icon--news"></span>
-                    <span class="capsule-card__title">新闻分类分布</span>
+                    <span class="capsule-card__title">内容分类分布</span>
                     <span v-if="newsCapsuleTotal > 0" class="capsule-card__badge">共 {{ newsCapsuleTotal }} 条</span>
                   </div>
-                  <span class="capsule-card__subtitle">按浏览过的新闻分类去重统计</span>
+                  <span class="capsule-card__subtitle">按浏览过的内容分类去重统计（含论文 / 小说）</span>
                 </div>
                 <div v-if="newsCategorySegments.length > 0" class="capsule-card__body">
                   <div class="capsule-bar">
@@ -1292,8 +1367,8 @@ onActivated(async () => {
                 </div>
                 <div v-else class="capsule-card__empty">
                   <span class="capsule-card__empty-icon">📊</span>
-                  <span class="capsule-card__empty-text">暂无新闻浏览分类数据</span>
-                  <span class="capsule-card__empty-hint">浏览新闻后将自动生成分类分布</span>
+                  <span class="capsule-card__empty-text">暂无内容浏览分类数据</span>
+                  <span class="capsule-card__empty-hint">浏览新闻 / 论文 / 小说后将自动生成分类分布</span>
                 </div>
               </div>
 
@@ -1342,8 +1417,9 @@ onActivated(async () => {
             <div class="tab-toolbar">
               <div class="search-bar-wrapper">
                 <el-radio-group v-model="browseType" size="small" class="segmented-control" @change="browseSearchKeyword = ''; currentPage = 1; browseHistory = []; totalCount = 0; loadBrowseHistory()">
-                  <el-radio-button value="news">新闻</el-radio-button>
-                  <el-radio-button value="post">帖子</el-radio-button>
+                  <el-radio-button v-for="opt in RECORD_TYPE_OPTIONS" :key="opt.value" :value="opt.value">
+                    {{ opt.label }}
+                  </el-radio-button>
                 </el-radio-group>
                 <el-input
                   v-model="browseSearchKeyword"
@@ -1365,8 +1441,8 @@ onActivated(async () => {
               <p class="empty-desc">浏览社区帖子后将在这里显示</p>
             </div>
             <div v-else-if="browseHistory.length === 0" class="empty-state compact-empty">
-              <p class="empty-text">暂无浏览历史</p>
-              <p class="empty-desc">去首页看看精彩新闻吧</p>
+              <p class="empty-text">{{ recordEmptyText(browseType) }}</p>
+              <p class="empty-desc">去首页看看精彩内容吧</p>
               <el-button type="primary" @click="router.push('/')">返回首页</el-button>
             </div>
             <div v-else-if="filteredBrowseHistory.length === 0" class="empty-state compact-empty">
@@ -1419,8 +1495,9 @@ onActivated(async () => {
             <div class="tab-toolbar">
               <div class="search-bar-wrapper">
                 <el-radio-group v-model="favoriteType" size="small" class="segmented-control" @change="favoriteSearchKeyword = ''; currentPage = 1; favorites = []; totalCount = 0; loadFavorites()">
-                  <el-radio-button value="news">新闻</el-radio-button>
-                  <el-radio-button value="post">帖子</el-radio-button>
+                  <el-radio-button v-for="opt in RECORD_TYPE_OPTIONS" :key="opt.value" :value="opt.value">
+                    {{ opt.label }}
+                  </el-radio-button>
                 </el-radio-group>
                 <el-input
                   v-model="favoriteSearchKeyword"
@@ -1435,7 +1512,7 @@ onActivated(async () => {
             </div>
 
             <div v-if="favorites.length === 0" class="empty-state compact-empty">
-              <p class="empty-text">{{ favoriteType === 'news' ? '暂无新闻收藏记录' : '暂无帖子收藏记录' }}</p>
+              <p class="empty-text">{{ favoriteType === 'post' ? '暂无帖子收藏记录' : `暂无${RECORD_KIND_LABELS[favoriteType] || '内容'}收藏记录` }}</p>
               <p class="empty-desc">看到喜欢的就收藏起来吧</p>
             </div>
             <div v-else-if="filteredFavorites.length === 0" class="empty-state compact-empty">
@@ -1489,8 +1566,9 @@ onActivated(async () => {
             <div class="tab-toolbar">
               <div class="search-bar-wrapper">
                 <el-radio-group v-model="commentType" size="small" class="segmented-control" @change="commentSearchKeyword = ''; currentPage = 1; comments = []; totalCount = 0; loadComments()">
-                  <el-radio-button value="news">新闻评论</el-radio-button>
-                  <el-radio-button value="post">帖子评论</el-radio-button>
+                  <el-radio-button v-for="opt in RECORD_TYPE_OPTIONS" :key="opt.value" :value="opt.value">
+                    {{ opt.label }}评论
+                  </el-radio-button>
                 </el-radio-group>
                 <el-input
                   v-model="commentSearchKeyword"
@@ -1505,8 +1583,8 @@ onActivated(async () => {
             </div>
 
             <div v-if="comments.length === 0" class="empty-state compact-empty">
-              <p class="empty-text">{{ commentType === 'news' ? '暂无新闻评论记录' : '暂无帖子评论记录' }}</p>
-              <p class="empty-desc">{{ commentType === 'news' ? '去新闻详情页发表你的看法吧' : '去社区帖子中发表你的看法吧' }}</p>
+              <p class="empty-text">{{ commentType === 'post' ? '暂无帖子评论记录' : `暂无${RECORD_KIND_LABELS[commentType] || '内容'}评论记录` }}</p>
+              <p class="empty-desc">{{ commentType === 'post' ? '去社区帖子中发表你的看法吧' : '去内容详情页发表你的看法吧' }}</p>
             </div>
             <div v-else-if="filteredComments.length === 0" class="empty-state compact-empty">
               <p class="empty-text">未找到匹配的评论记录</p>
@@ -2825,6 +2903,18 @@ onActivated(async () => {
 .highlight-narrative-item { display: flex; gap: 14px; align-items: flex-start; padding: 14px 16px; background: var(--color-bg-hover); border-radius: 12px; border: 1px solid var(--color-border-light); }
 .highlight-narrative-item__icon { font-size: 13px; font-weight: 800; color: var(--color-primary); background: var(--color-primary-soft); width: 28px; height: 28px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 1px; }
 .highlight-narrative-item__text { font-size: 15px; color: var(--color-text-primary); line-height: 1.65; }
+
+/* 内容类型构成 */
+.type-composition { display: flex; flex-direction: column; gap: 14px; }
+.type-composition__bar { display: flex; width: 100%; height: 16px; border-radius: 8px; overflow: hidden; background: var(--color-bg-hover); }
+.type-composition__seg { height: 100%; min-width: 2px; transition: width 0.5s ease; }
+.type-composition__legend { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.type-composition__item { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--color-text-secondary); }
+.type-composition__dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.type-composition__name { font-weight: 600; }
+.type-composition__count { color: var(--color-text-primary); font-weight: 700; }
+.type-composition__pct { color: var(--color-text-muted); }
+.type-composition__extra { font-size: 12px; color: var(--color-text-muted); background: var(--color-bg-hover); padding: 1px 8px; border-radius: 999px; }
 
 /* 图表解读 */
 .chart-insight { margin-top: 12px; padding: 14px 18px; background: var(--color-bg-hover); border-radius: 10px; border-left: 4px solid var(--color-primary); font-size: 16px; color: var(--color-text-secondary); line-height: 1.8; }

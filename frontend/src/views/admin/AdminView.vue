@@ -16,7 +16,6 @@ import AdminNewsManagement from '@/components/admin/AdminNewsManagement.vue'
 import AdminPostManagement from '@/components/admin/AdminPostManagement.vue'
 import AdminCommentReview from '@/components/admin/AdminCommentReview.vue'
 import AdminRankingManagement from '@/components/admin/AdminRankingManagement.vue'
-import AdminTimelineManagement from '@/components/admin/AdminTimelineManagement.vue'
 import AdminUserManagement from '@/components/admin/AdminUserManagement.vue'
 import AdminOpsManagement from '@/components/admin/AdminOpsManagement.vue'
 import AdminAnalyticsDashboard from '@/components/admin/AdminAnalyticsDashboard.vue'
@@ -24,7 +23,7 @@ import AdminPromptTemplates from '@/components/admin/AdminPromptTemplates.vue'
 import AdminContentSource from '@/components/admin/AdminContentSource.vue'
 import { useUserStore } from '@/stores/user'
 
-type AdminSection = 'analytics' | 'pending' | 'news' | 'posts' | 'comments' | 'rankings' | 'prompts' | 'timelines' | 'users' | 'ops' | 'sources'
+type AdminSection = 'analytics' | 'pending' | 'news' | 'posts' | 'comments' | 'rankings' | 'prompts' | 'users' | 'ops' | 'sources'
 
 const userStore = useUserStore()
 
@@ -43,7 +42,6 @@ const contentOpsChildren: AdminSection[] = ['news', 'rankings', 'posts', 'commen
 const topLevelSections = computed(() => [
   { key: 'analytics', label: '数据看板', icon: DataBoard },
   { key: 'pending', label: '待审核中心', icon: Warning },
-  { key: 'timelines', label: 'Timeline 管理', icon: TrendCharts },
   { key: 'users', label: '用户与权限', icon: UserFilled },
   { key: 'ops', label: '系统运维', icon: DataBoard },
   { key: 'sources', label: '内容源', icon: Link },
@@ -60,7 +58,7 @@ const contentOpsSections = computed(() => [
 const visibleTopLevelSections = computed(() => (
   userStore.isAdmin
     ? topLevelSections.value
-    : topLevelSections.value.filter(item => ['analytics', 'pending', 'timelines'].includes(item.key))
+    : topLevelSections.value.filter(item => ['analytics', 'pending'].includes(item.key))
 ))
 
 const menuOpeneds = computed(() => (
@@ -142,8 +140,7 @@ async function handleTabChange(tabKey: string) {
           <AdminCommentReview v-if="activeTab === 'comments'" @changed="loadDashboard" />
           <AdminRankingManagement v-if="activeTab === 'rankings'" @changed="loadDashboard" @navigate="(tab: string) => loadSection(tab as AdminSection)" />
           <AdminPromptTemplates v-if="activeTab === 'prompts'" @changed="loadDashboard" />
-          <AdminTimelineManagement v-if="activeTab === 'timelines'" @changed="loadDashboard" />
-          <AdminUserManagement v-if="activeTab === 'users'" @changed="loadDashboard" />
+                  <AdminUserManagement v-if="activeTab === 'users'" @changed="loadDashboard" />
           <AdminOpsManagement v-if="activeTab === 'ops'" />
           <AdminContentSource v-if="activeTab === 'sources'" />
         </section>

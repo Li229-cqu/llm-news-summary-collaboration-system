@@ -265,7 +265,7 @@ function normalizeFromAgentResult(source: unknown, steps: AgentStepSnapshot[]): 
   const stepResults = collectStepOutputs(source, steps)
   const summaryStep = pickStepOutput(stepResults, 'generate_title_summary')
   const consistencyStep = pickStepOutput(stepResults, 'check_consistency')
-  const evidenceStep = pickStepOutput(stepResults, 'judge_timeline')
+  const evidenceStep = pickStepOutput(stepResults, 'check_consistency')
 
   const candidateTitles = toStringArray(
     summaryStep?.candidate_titles

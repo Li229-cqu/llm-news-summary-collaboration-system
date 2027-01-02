@@ -24,7 +24,6 @@ STEP_PROVIDER_MAP: Dict[str, ProviderName] = {
     "extract_elements":   "deepseek",   # 六要素识别 → 生成类
     "generate_title_summary": "deepseek",  # 标题摘要生成 → 生成类（出题）
     "match_topic":        "deepseek",   # 话题匹配 → 生成类
-    "judge_timeline":     "zhipu",      # 时间线适配 → 审核类
     "check_consistency":  "zhipu",      # 一致性检查 → 审核类（审题）
     "edit_suggestions":   "zhipu",      # 编辑建议 → 审核类
 }
